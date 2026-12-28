@@ -33,6 +33,13 @@ export IDF_PATH=~/.espressif/esp-idf/v5.5.5
 ~/.espressif/python_env/idf5.5_*/bin/python $IDF_PATH/tools/idf_tools.py install qemu-xtensa
 ```
 
+## Build in CI
+
+`.github/workflows/firmware.yml` checks formatting and clippy and links the
+firmware when the firmware, a crate or an application changes. It can also be
+started by hand. The version of the Rust toolchain is set there; the version of
+ESP-IDF comes from `firmware/.cargo/config.toml`. The firmware is not started.
+
 ## Running
 
 ```sh

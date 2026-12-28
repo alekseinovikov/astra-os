@@ -23,7 +23,7 @@ from the serial port and saved state in emulated flash. See
 
 - The firmware has no drivers for the Cardputer and has never run on a chip.
   Latency and frame rate on the device are unknown.
-- CI does not build the firmware.
+- CI builds the firmware but does not start it, not even in QEMU.
 - CI tests on Linux only. The simulator is meant to work on macOS and Windows
   too, but Windows was last tested on 2026-12-28.
 - Storage in NVS flash was tested in QEMU only.
@@ -45,5 +45,4 @@ from the serial port and saved state in emulated flash. See
 If the device has arrived: v0.4, drivers for display and keyboard in
 `firmware/`. Back up the factory flash first.
 
-Otherwise: focus handling between widgets, the last open item of v0.2, or a
-firmware build in CI.
+Otherwise: focus handling between widgets, the last open item of v0.2.
