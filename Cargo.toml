@@ -1,0 +1,41 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/*", "simulator"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+# Portable crates (no_std).
+astra-hal = { path = "crates/astra-hal" }
+astra-ui = { path = "crates/astra-ui" }
+astra-sdk = { path = "crates/astra-sdk" }
+astra-core = { path = "crates/astra-core" }
+app-launcher = { path = "apps/launcher" }
+app-calculator = { path = "apps/calculator" }
+app-system-info = { path = "apps/system-info" }
+app-bundle = { path = "apps/bundle" }
+
+embedded-graphics = { version = "0.8.2", default-features = false }
+heapless = { version = "0.9.4", default-features = false }
+
+# Host only: must never appear in a portable crate.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+minifb = { version = "0.29.1", default-features = false, features = ["x11"] }
+png = "0.18.1"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+
+# Rendering whole frames without any optimisation makes the tests slow.
+[profile.dev]
+opt-level = 1

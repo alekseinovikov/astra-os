@@ -1,0 +1,112 @@
+# Cardputer ADV and Cap LoRa-1262
+
+Collected on 2026-12-28 from documentation. **Nothing here has been checked on a
+physical device.**
+
+Sources:
+
+- [D] <https://docs.m5stack.com/en/core/Cardputer-Adv>
+- [K] <https://docs.m5stack.com/en/core/Cardputer_Mesh_Kit>
+- [C] <https://docs.m5stack.com/en/cap/Cap_LoRa-1262>
+- [G] M5GFX 0.3.2, `extras/board_spec/boards/m5cardputer_adv.json`
+- [L] M5Cardputer library, `src/utility/Keyboard/`
+
+## Core
+
+ESP32-S3FN8, dual-core LX7 at 240 MHz, 8 MB flash [D]. No PSRAM [G]. Battery
+1500 mAh; the documentation was corrected from 1750 mAh on 2026-07-13 [D].
+
+## Pins
+
+| Function | GPIO | Source |
+|---|---|---|
+| LCD reset / DC / MOSI / SCK / CS | 33 / 34 / 35 / 36 / 37 | D, G |
+| LCD backlight, also RGB LED power | 38 | D, G |
+| RGB LED data | 21 | G |
+| I2C SDA / SCL | 8 / 9 | D, G |
+| Keyboard interrupt | 11 | D, L |
+| I2S SCLK / LRCK / DSDIN / ASDOUT (ES8311) | 41 / 43 / 42 / 46 | D |
+| IR transmitter | 44 | D |
+| Battery voltage (ADC) | 10 | D |
+| microSD CS / MOSI / SCK / MISO | 12 / 14 / 40 / 39 | D |
+| Grove yellow / white | 2 / 1 | D |
+| LoRa reset / IRQ / BUSY / NSS | 3 / 4 / 6 / 5 | C |
+| LoRa MOSI / SCK / MISO | 14 / 40 / 39 | C |
+| GNSS UART TX / RX, seen from the host | 13 / 15 | C |
+| Button G0 (boot mode) | 0 | D, G |
+
+## Shared buses
+
+- **SPI, GPIO 14/39/40: microSD and LoRa** [G]. They have separate chip selects
+  but need one owner that serialises access. The display has its own bus.
+- **I2C, GPIO 8/9:** keyboard (TCA8418), IMU (BMI270), codec (ES8311) and, with
+  the Cap attached, its PI4IOE5V6408 I/O expander.
+- **GPIO 38:** dimming the backlight also affects the RGB LED supply.
+
+## Display
+
+ST7789V2, 135x240 in native orientation, offset x 52 and y 40, rotation offset 1,
+colours inverted. SPI at 40 MHz for writes and 16 MHz for reads. Backlight PWM at
+256 Hz [G]. A full frame of 64,800 bytes takes about 13 ms at 40 MHz (computed,
+not measured).
+
+## Keyboard
+
+56 keys in 4 rows of 14, read by a TCA8418 that is configured as a 7x8 matrix.
+Events are decoded as follows [L]:
+
+```text
+pressed = raw & 0x80
+code    = (raw & 0x7F) - 1
+row     = code / 10          column = code % 10
+x       = row * 2 + (1 if column > 3 else 0)
+y       = column % 4
+```
+
+A raw value of 0 means that there is no event and must be skipped. The vendor
+code does not check for it.
+
+Layout, with the `Fn` layer in brackets [L]:
+
+```text
+` [Esc]  1 2 3 4 5 6 7 8 9 0 [F1..F10]  - [F11]  = [F12]  Backspace [Delete]
+Tab      q w e r t y u i o p  [ ]  \
+Fn Shift a s d f g h j k l    ; [Up]    '  Enter
+Ctrl Opt Alt z x c v b n m    , [Left]  . [Down]  / [Right]  Space
+```
+
+There are no dedicated arrow, Escape, Home or Menu keys. Proposed mapping, to be
+decided once the device is in use:
+
+| Astra key | Cardputer |
+|---|---|
+| Arrows, Escape, Delete | `Fn` layer as printed |
+| Home | `Opt` |
+| Menu | `Fn`+`Enter` |
+
+## LoRa and GNSS
+
+- SX1262, 868 to 923 MHz, up to +22 dBm [C].
+- **Never power the module without its antenna.** The hardware may be damaged
+  permanently [C].
+- Attach and remove the Cap only with the power off [D].
+- The antenna switch must be enabled first: set P0 of the I/O expander high [C].
+- GNSS (ATGM336H) sends NMEA 0183 at 115200 baud, 8N1 [C].
+- Before any transmission code: check the current Estonian and EU rules for the
+  868 MHz band (power, duty cycle, channels) and make the region an explicit
+  setting. This has **not** been researched yet.
+
+## Before flashing anything
+
+1. Back up the complete flash of the new device and keep the file:
+   `espflash read-flash 0 0x800000 cardputer-factory.bin` (check the syntax of
+   the installed version).
+2. Enter download mode: power switch off, hold `G0`, connect USB, release [D].
+3. M5Stack also offers factory images: the Easyloader (Windows) linked from [D]
+   and [K], and the `M5Cardputer-UserDemo` sources, branch `CardputerADV`.
+   The Mesh Kit ships with Meshtastic, not with the plain Cardputer firmware [K].
+
+## Not found in these sources
+
+I2C addresses, the microphone part, LoRa SPI clock limits, and a step-by-step
+restore procedure. Check the schematics and datasheets during v0.4.

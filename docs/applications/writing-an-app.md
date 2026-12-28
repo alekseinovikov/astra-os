@@ -1,0 +1,115 @@
+# Writing an application
+
+An application is a `no_std` crate that depends on `astra-sdk` and implements
+`Application`. `apps/launcher` is the smallest real example, and
+`apps/system-info` shows timers and scrolling.
+
+## 1. Create the crate
+
+`apps/counter/Cargo.toml`:
+
+```toml
+[package]
+name = "app-counter"
+description = "Counts key presses"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+astra-sdk.workspace = true
+```
+
+`apps/counter/src/lib.rs`:
+
+```rust
+//! Counts key presses.
+#![cfg_attr(not(test), no_std)]
+
+use astra_sdk::{
+    Action, AppContext, AppError, AppId, AppMetadata, Application, Event, EventResult, Icon,
+    SystemView, Ui,
+    embedded_graphics::prelude::*,
+    heapless,
+    widgets::ActionHint,
+};
+
+static ICON: Icon = Icon([0xFFFF; 16]);
+
+/// The counter application.
+#[derive(Debug, Default)]
+pub struct Counter {
+    count: u32,
+}
+
+impl Application for Counter {
+    fn metadata(&self) -> AppMetadata {
+        AppMetadata {
+            id: AppId("example.counter"),
+            name: "Counter",
+            description: "Counts key presses",
+            icon: &ICON,
+        }
+    }
+
+    fn on_start(&mut self, _ctx: &mut AppContext<'_>) -> Result<(), AppError> {
+        // The value is reused between runs, so reset it here.
+        *self = Self::default();
+        Ok(())
+    }
+
+    fn on_event(&mut self, event: Event, ctx: &mut AppContext<'_>) -> EventResult {
+        match event {
+            Event::Input(input) if input.action == Action::Confirm => {
+                self.count += 1;
+                if self.count == 10 {
+                    ctx.notify("Ten!");
+                }
+                EventResult::Handled
+            }
+            // Ignoring Back lets the system close the application.
+            _ => EventResult::Ignored,
+        }
+    }
+
+    fn actions(&self) -> &[ActionHint] {
+        const { &[ActionHint::new("ENTER", "Count"), ActionHint::new("ESC", "Close")] }
+    }
+
+    fn render(&self, ui: &mut Ui<'_>, _view: &SystemView<'_>) {
+        let origin = ui.area().top_left + Point::new(8, 8);
+        let theme = ui.theme();
+        if let Ok(text) = heapless::format!(16; "{}", self.count) {
+            ui.text(origin, &text, theme.fonts.large, theme.colors.text);
+        }
+    }
+}
+```
+
+## 2. Register it
+
+- Add `app-counter = { path = "apps/counter" }` to `[workspace.dependencies]` in
+  the root `Cargo.toml`.
+- Add `app-counter.workspace = true` to `apps/bundle/Cargo.toml`.
+- In `apps/bundle/src/lib.rs`, add a field, a line in `get` and in `get_mut`, and
+  raise `len`. A test checks that they agree.
+
+## 3. Test it
+
+Put logic into plain methods and test them directly. For behaviour in the
+system, use `simulator::Machine` as in `simulator/tests/system.rs`, and add a
+snapshot for the main screen.
+
+## Rules of thumb
+
+- Return `Handled` when something changed. That triggers the redraw.
+- Draw relative to `ui.area()` and take colours and fonts from `ui.theme()`.
+- Timers stop when the application is suspended. Set them again in `on_resume`.
+- State is resident in SRAM even while the application is stopped. Keep it small.
+- Text uses Latin-1 fonts for now. `iso_8859_5` fonts from `embedded-graphics`
+  render Cyrillic and can be passed to `ui.text` directly.

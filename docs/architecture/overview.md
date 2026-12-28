@@ -1,0 +1,95 @@
+# Architecture
+
+## Layers
+
+```text
+ simulator            firmware (v0.4)      platform: I/O, clock, drivers
+     |                    |
+     +------> app-bundle <+                the applications that are built in
+                |      |
+                |      +--> apps/* ----+
+                v                      v
+            astra-core ----------> astra-sdk --> astra-ui --> astra-hal
+```
+
+Arrows are cargo dependencies. The platform also uses `astra-core`, `astra-ui`
+and `astra-hal` directly. Nothing in `crates/` or `apps/` knows which platform
+it runs on. `cargo tree -p app-bundle` must never list a windowing, OS or
+ESP-IDF crate, and CI builds it for a bare-metal target to prove that it is
+`no_std`.
+
+The specification draws Core below the SDK. Here Core sits *above* it, because
+the application manager calls the `Application` trait that the SDK defines.
+Applications therefore cannot reach runtime internals.
+
+## Platform contract
+
+A platform does four things in a loop:
+
+1. `Runtime::post_key` for every raw key transition, without auto-repeat.
+2. `Runtime::set_status` with the latest battery, clock and memory values.
+3. `Runtime::tick(now)` with monotonic time.
+4. `Runtime::render(compositor, display)`.
+
+`Runtime::next_deadline` says how long it may sleep. `None` means until the next
+input. `simulator/src/machine.rs` is the reference implementation.
+
+## Events
+
+Raw keys enter a queue of 32 events. If it is full, the newest event is dropped,
+and the runtime cancels key repeat because the lost event may have been a
+release. Status is a value and not an event, so frequent updates only replace
+each other.
+
+`tick` always works in this order: queued keys, key repeat, timers by deadline,
+notification expiry. At most one repeat is generated per tick, and missed timer
+periods are skipped, so a slow moment never causes a burst.
+
+Only the active application receives events. The system keeps `Home` for itself.
+`Back` goes to the application first; if it is ignored, the application is
+closed.
+
+## Application lifecycle
+
+```text
+ Stopped --on_start--> Active --on_suspend--> Suspended
+                       Active <--on_resume--- Suspended
+ Active or Suspended --on_stop--> Stopped
+```
+
+- `Home` or launching another application suspends. `Back` closes.
+- The home application is registry entry 0. It is never stopped before shutdown.
+- An application that fails to start goes back to Stopped, and the launcher
+  shows its error.
+- Timers belong to the active application and are cancelled when it leaves the
+  foreground.
+- Requests made in a callback are carried out after it returns. At most four
+  transitions can follow one event, which stops launch loops.
+
+## Rendering
+
+The runtime draws the status bar, the application's content area, the action bar
+and an optional notification into one framebuffer. `Ui` clips each part, so an
+application cannot draw over the system bars.
+
+A frame is drawn only when an event was handled, the status changed or a redraw
+was requested. The compositor then compares a hash of each row with the last
+frame and sends only changed rows. See [ADR 4](../adr/0004-framebuffer.md).
+
+Layout: status bar 13 px, content 109 px, action bar 13 px.
+
+## Memory
+
+Sizes on a 64-bit host; the 32-bit target is slightly smaller.
+
+| Item | Bytes |
+|---|---|
+| Framebuffer | 64,800 |
+| Row hashes | 1,080 |
+| Runtime, including the state of all applications | 3,016 |
+| of which application state | 264 |
+
+The portable system does not use the heap. The budget for the device cannot be
+settled before v0.4: the ESP32-S3 has 512 KB of SRAM, but ESP-IDF, Wi-Fi, task
+stacks and DMA buffers take a share that must be measured. Until then, treat
+100 KB for the portable system, framebuffer included, as the ceiling.

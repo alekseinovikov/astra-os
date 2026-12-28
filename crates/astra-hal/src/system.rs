@@ -1,0 +1,55 @@
+//! Snapshots of platform state shown to the user.
+//!
+//! Every value that a platform may be unable to provide is an `Option`.
+//! `None` means "unknown", and must be displayed as such, never as a guess.
+
+/// Immutable description of the platform.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlatformInfo {
+    /// Human-readable platform name.
+    pub name: &'static str,
+    /// Processor architecture or model.
+    pub cpu: &'static str,
+    /// Whether hardware values come from a simulation.
+    pub simulated: bool,
+    /// Astra OS version.
+    pub version: &'static str,
+}
+
+/// Battery reading.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Battery {
+    /// Charge level, 0 to 100.
+    pub percent: u8,
+    /// Whether external power is charging the battery.
+    pub charging: bool,
+}
+
+/// Local time of day.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TimeOfDay {
+    /// Hour, 0 to 23.
+    pub hour: u8,
+    /// Minute, 0 to 59.
+    pub minute: u8,
+}
+
+/// Heap usage in bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MemoryInfo {
+    /// Bytes currently free.
+    pub free: u32,
+    /// Total heap size available to the system.
+    pub total: u32,
+}
+
+/// Mutable platform state. The latest snapshot replaces the previous one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SystemStatus {
+    /// Battery, if the platform can measure one.
+    pub battery: Option<Battery>,
+    /// Wall clock, if it has been set.
+    pub clock: Option<TimeOfDay>,
+    /// Heap usage, if the platform can report it.
+    pub memory: Option<MemoryInfo>,
+}

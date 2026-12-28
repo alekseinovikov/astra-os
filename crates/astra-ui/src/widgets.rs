@@ -1,0 +1,350 @@
+//! Reusable widgets. Each one is a plain function or a small piece of state.
+
+use astra_hal::display::HEIGHT;
+use astra_hal::system::{Battery, TimeOfDay};
+use embedded_graphics::{
+    pixelcolor::Rgb565,
+    prelude::*,
+    primitives::{PrimitiveStyle, Rectangle},
+};
+
+use crate::{Ui, ui::text_width};
+
+/// Height of the status bar.
+pub const STATUS_BAR_HEIGHT: u32 = 13;
+/// Height of the action bar.
+pub const ACTION_BAR_HEIGHT: u32 = 13;
+/// Height left for the content of an application.
+pub const CONTENT_HEIGHT: u32 = HEIGHT as u32 - STATUS_BAR_HEIGHT - ACTION_BAR_HEIGHT;
+
+/// A key hint shown in the action bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActionHint {
+    /// Key name, for example `ENTER`.
+    pub key: &'static str,
+    /// What the key does.
+    pub label: &'static str,
+}
+
+impl ActionHint {
+    /// Creates a hint.
+    pub const fn new(key: &'static str, label: &'static str) -> Self {
+        Self { key, label }
+    }
+}
+
+/// Splits the screen into status bar, content and action bar.
+pub fn screen_layout(screen: Rectangle) -> [Rectangle; 3] {
+    let Size { width, height } = screen.size;
+    let content = height.saturating_sub(STATUS_BAR_HEIGHT + ACTION_BAR_HEIGHT);
+    let band = |y: u32, h: u32| {
+        Rectangle::new(
+            screen.top_left + Point::new(0, y as i32),
+            Size::new(width, h),
+        )
+    };
+    [
+        band(0, STATUS_BAR_HEIGHT),
+        band(STATUS_BAR_HEIGHT, content),
+        band(STATUS_BAR_HEIGHT + content, ACTION_BAR_HEIGHT),
+    ]
+}
+
+/// Draws the title, battery and clock. Unknown values are left out.
+pub fn status_bar(
+    ui: &mut Ui<'_>,
+    title: &str,
+    battery: Option<Battery>,
+    clock: Option<TimeOfDay>,
+) {
+    let (area, colors, font) = (ui.area(), ui.theme().colors, ui.theme().fonts.body);
+    ui.fill(area, colors.surface);
+    // Keeps the bar apart from content that has the same colour.
+    let edge = area.top_left + Point::new(0, area.size.height as i32 - 1);
+    ui.fill(
+        Rectangle::new(edge, Size::new(area.size.width, 1)),
+        colors.background,
+    );
+    let y = area.top_left.y + 1;
+    let mut right = area.top_left.x + area.size.width as i32 - 5;
+
+    if let Some(TimeOfDay { hour, minute }) = clock {
+        let digit = |d: u8| b'0' + d % 10;
+        let digits = [
+            digit(hour / 10),
+            digit(hour),
+            b':',
+            digit(minute / 10),
+            digit(minute),
+        ];
+        ui.text_right(Point::new(right, y), ascii(&digits), font, colors.text);
+        right -= 30 + 8;
+    }
+    if let Some(battery) = battery {
+        let percent = battery.percent.min(100);
+        let color = match percent {
+            _ if battery.charging => colors.accent,
+            0..=10 => colors.error,
+            11..=20 => colors.warning,
+            _ => colors.text,
+        };
+        battery_glyph(ui, Point::new(right - 15, y + 1), percent, color);
+        right -= 15 + 4;
+        let digits = [percent / 100, percent / 10 % 10, percent % 10].map(|d| b'0' + d);
+        let skip = if percent >= 100 {
+            0
+        } else if percent >= 10 {
+            1
+        } else {
+            2
+        };
+        ui.text_right(
+            Point::new(right - 6, y),
+            ascii(&digits[skip..]),
+            font,
+            color,
+        );
+        ui.text_right(Point::new(right, y), "%", font, color);
+        right -= 24 + 8;
+    }
+
+    let left = area.top_left.x + 6;
+    let width = (right - left).max(0) as u32;
+    ui.text_ellipsis(Point::new(left, y), title, width, font, colors.accent);
+}
+
+fn ascii(bytes: &[u8]) -> &str {
+    core::str::from_utf8(bytes).unwrap_or("?")
+}
+
+fn battery_glyph(ui: &mut Ui<'_>, origin: Point, percent: u8, color: Rgb565) {
+    let body = Rectangle::new(origin, Size::new(14, 8));
+    let Ok(()) = body
+        .into_styled(PrimitiveStyle::with_stroke(color, 1))
+        .draw(ui);
+    ui.fill(
+        Rectangle::new(origin + Point::new(14, 2), Size::new(1, 4)),
+        color,
+    );
+    let level = (u32::from(percent) * 10).div_ceil(100);
+    ui.fill(
+        Rectangle::new(origin + Point::new(2, 2), Size::new(level, 4)),
+        color,
+    );
+}
+
+/// Draws key hints from left to right. Hints that do not fit are left out.
+pub fn action_bar(ui: &mut Ui<'_>, hints: &[ActionHint]) {
+    let (area, colors, font) = (ui.area(), ui.theme().colors, ui.theme().fonts.small);
+    ui.fill(area, colors.surface);
+    let edge = Size::new(area.size.width, 1);
+    ui.fill(Rectangle::new(area.top_left, edge), colors.background);
+    let right = area.top_left.x + area.size.width as i32;
+    let mut at = area.top_left + Point::new(6, 3);
+    for hint in hints {
+        let key = text_width(font, hint.key) as i32;
+        let label = text_width(font, hint.label) as i32;
+        if at.x + key + 4 + label > right {
+            break;
+        }
+        ui.text(at, hint.key, font, colors.accent);
+        at.x += key + 4;
+        ui.text(at, hint.label, font, colors.text_dim);
+        at.x += label + 12;
+    }
+}
+
+/// Draws a transient message over the bottom of the current area.
+pub fn toast(ui: &mut Ui<'_>, message: &str) {
+    let (area, colors, font) = (ui.area(), ui.theme().colors, ui.theme().fonts.body);
+    let max = area.size.width.saturating_sub(16);
+    let width = (text_width(font, message) + 12).min(max);
+    let height = 18;
+    let x = area.top_left.x + (area.size.width - width) as i32 / 2;
+    let y = area.top_left.y + area.size.height as i32 - height as i32 - 4;
+    let panel = Rectangle::new(Point::new(x, y), Size::new(width, height));
+    ui.fill(panel, colors.surface);
+    let Ok(()) = panel
+        .into_styled(PrimitiveStyle::with_stroke(colors.warning, 1))
+        .draw(ui);
+    ui.text_ellipsis(
+        Point::new(x + 6, y + 4),
+        message,
+        width.saturating_sub(12),
+        font,
+        colors.text,
+    );
+}
+
+/// Selection and scroll position of a list with fixed-height rows.
+///
+/// The selection stops at both ends instead of wrapping around.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ListState {
+    selected: usize,
+    offset: usize,
+}
+
+impl ListState {
+    /// Index of the selected item.
+    pub fn selected(&self) -> usize {
+        self.selected
+    }
+
+    /// Index of the first visible item.
+    pub fn offset(&self) -> usize {
+        self.offset
+    }
+
+    /// Selects an item and scrolls it into view.
+    ///
+    /// `len` is the number of items and `visible` how many rows fit.
+    pub fn select(&mut self, index: usize, len: usize, visible: usize) {
+        let visible = visible.max(1);
+        self.selected = index.min(len.saturating_sub(1));
+        if self.selected < self.offset {
+            self.offset = self.selected;
+        } else if self.selected >= self.offset + visible {
+            self.offset = self.selected + 1 - visible;
+        }
+        self.offset = self.offset.min(len.saturating_sub(visible));
+    }
+
+    /// Moves to the next item.
+    pub fn next(&mut self, len: usize, visible: usize) {
+        self.select(self.selected.saturating_add(1), len, visible);
+    }
+
+    /// Moves to the previous item.
+    pub fn previous(&mut self, len: usize, visible: usize) {
+        self.select(self.selected.saturating_sub(1), len, visible);
+    }
+}
+
+/// How many rows of `row_height` fit into an area of the given height.
+pub const fn visible_rows(height: u32, row_height: u32) -> usize {
+    (height / row_height) as usize
+}
+
+/// Draws the visible rows of a list, calling `row(ui, area, index, selected)`
+/// for each one after painting its background, plus a scrollbar when needed.
+pub fn list(
+    ui: &mut Ui<'_>,
+    state: &ListState,
+    len: usize,
+    row_height: u32,
+    mut row: impl FnMut(&mut Ui<'_>, Rectangle, usize, bool),
+) {
+    let (area, colors) = (ui.area(), ui.theme().colors);
+    let visible = visible_rows(area.size.height, row_height);
+    for (slot, index) in (state.offset..len).take(visible).enumerate() {
+        let origin = area.top_left + Point::new(0, slot as i32 * row_height as i32);
+        let bounds = Rectangle::new(origin, Size::new(area.size.width, row_height));
+        let selected = index == state.selected;
+        if selected {
+            ui.fill(bounds, colors.surface);
+            ui.fill(
+                Rectangle::new(origin, Size::new(2, row_height)),
+                colors.accent,
+            );
+        }
+        row(&mut ui.clipped(bounds), bounds, index, selected);
+    }
+
+    if len > visible && visible > 0 {
+        let height = area.size.height;
+        let thumb = (height * visible as u32 / len as u32).max(6);
+        let travel = height - thumb;
+        let y = travel * state.offset as u32 / (len - visible) as u32;
+        let x = area.top_left.x + area.size.width as i32 - 2;
+        ui.fill(
+            Rectangle::new(
+                Point::new(x, area.top_left.y + y as i32),
+                Size::new(2, thumb),
+            ),
+            colors.text_dim,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{framebuffer::FrameBuffer, theme::ASTRA_DARK};
+
+    #[test]
+    fn layout_covers_the_screen_without_gaps() {
+        let screen = Rectangle::new(Point::zero(), Size::new(240, 135));
+        let [status, content, action] = screen_layout(screen);
+        assert_eq!(content.top_left.y as u32, status.size.height);
+        assert_eq!(
+            action.top_left.y as u32,
+            status.size.height + content.size.height
+        );
+        assert_eq!(content.size.height, CONTENT_HEIGHT);
+        assert_eq!(action.top_left.y as u32 + action.size.height, 135);
+    }
+
+    #[test]
+    fn selection_stops_at_both_ends() {
+        let mut list = ListState::default();
+        list.previous(3, 2);
+        assert_eq!((list.selected(), list.offset()), (0, 0));
+        for _ in 0..10 {
+            list.next(3, 2);
+        }
+        assert_eq!((list.selected(), list.offset()), (2, 1));
+    }
+
+    #[test]
+    fn selection_is_always_visible() {
+        let mut list = ListState::default();
+        for index in [0, 7, 3, 9, 0, 5] {
+            list.select(index, 10, 4);
+            assert!((list.offset()..list.offset() + 4).contains(&list.selected()));
+        }
+    }
+
+    #[test]
+    fn empty_and_shrinking_lists_are_safe() {
+        let mut list = ListState::default();
+        list.next(0, 4);
+        assert_eq!((list.selected(), list.offset()), (0, 0));
+        list.select(9, 10, 4);
+        list.select(9, 2, 4);
+        assert_eq!((list.selected(), list.offset()), (1, 0));
+    }
+
+    #[test]
+    fn list_draws_only_visible_rows() {
+        let mut fb = FrameBuffer::new();
+        let mut ui = Ui::new(&mut fb, &ASTRA_DARK);
+        let mut ui = ui.clipped(Rectangle::new(Point::new(0, 13), Size::new(240, 109)));
+        let mut state = ListState::default();
+        state.select(6, 10, 4);
+        let mut drawn = Vec::new();
+        list(&mut ui, &state, 10, 26, |_, _, index, selected| {
+            drawn.push((index, selected));
+        });
+        assert_eq!(drawn, [(3, false), (4, false), (5, false), (6, true)]);
+    }
+
+    #[test]
+    fn status_bar_handles_missing_and_extreme_values() {
+        let mut fb = FrameBuffer::new();
+        let mut ui = Ui::new(&mut fb, &ASTRA_DARK);
+        for percent in [0, 9, 10, 99, 100, 255] {
+            let battery = Battery {
+                percent,
+                charging: false,
+            };
+            status_bar(
+                &mut ui,
+                "A very long title that cannot possibly fit",
+                Some(battery),
+                None,
+            );
+        }
+        status_bar(&mut ui, "", None, None);
+    }
+}

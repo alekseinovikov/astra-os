@@ -1,0 +1,98 @@
+use core::{fmt, time::Duration};
+
+use astra_hal::{
+    system::{PlatformInfo, SystemStatus},
+    time::Timestamp,
+};
+
+use crate::{
+    AppEntry, AppId, TimerId,
+    host::{Navigation, Requests, Timers},
+};
+
+/// A read-only view of the system.
+#[derive(Clone, Copy, Debug)]
+pub struct SystemView<'a> {
+    /// Time since boot.
+    pub now: Timestamp,
+    /// Battery, clock and memory.
+    pub status: &'a SystemStatus,
+    /// Platform description.
+    pub platform: &'a PlatformInfo,
+    /// All registered applications. The first one is the home application.
+    pub apps: &'a [AppEntry],
+}
+
+/// All timer slots are in use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TimerError;
+
+/// How an application talks to the system during a callback.
+///
+/// Requests are carried out after the callback returns.
+pub struct AppContext<'a> {
+    view: SystemView<'a>,
+    timers: &'a mut Timers,
+    requests: &'a mut Requests,
+}
+
+impl<'a> AppContext<'a> {
+    /// Creates a context. Called by the runtime, not by applications.
+    pub fn new(view: SystemView<'a>, timers: &'a mut Timers, requests: &'a mut Requests) -> Self {
+        Self {
+            view,
+            timers,
+            requests,
+        }
+    }
+
+    /// The current state of the system.
+    pub fn view(&self) -> &SystemView<'a> {
+        &self.view
+    }
+
+    /// Opens another application, or resumes it if it is suspended.
+    /// The current application is suspended. The last navigation request wins.
+    pub fn launch(&mut self, id: AppId) {
+        self.requests.navigation = Some(Navigation::Launch(id));
+    }
+
+    /// Closes this application and returns to the launcher.
+    pub fn close(&mut self) {
+        self.requests.navigation = Some(Navigation::Close);
+    }
+
+    /// Returns to the launcher, leaving this application suspended.
+    pub fn go_home(&mut self) {
+        self.requests.navigation = Some(Navigation::Home);
+    }
+
+    /// Shows a short message, replacing the previous one. Text that does not
+    /// fit into [`host::NOTIFICATION_CAPACITY`](crate::host::NOTIFICATION_CAPACITY)
+    /// bytes is cut.
+    pub fn notify(&mut self, message: impl fmt::Display) {
+        self.requests.set_notification(message);
+    }
+
+    /// Redraws the screen even if the event is reported as ignored.
+    pub fn request_redraw(&mut self) {
+        self.requests.redraw = true;
+    }
+
+    /// Fires [`Event::Timer`](crate::Event::Timer) once after `delay`.
+    /// Setting a timer again replaces it.
+    pub fn set_timer(&mut self, id: TimerId, delay: Duration) -> Result<(), TimerError> {
+        self.timers.set(id, self.view.now, delay, false)
+    }
+
+    /// Fires [`Event::Timer`](crate::Event::Timer) every `interval`.
+    /// Intervals missed while the system was busy are skipped.
+    pub fn set_interval(&mut self, id: TimerId, interval: Duration) -> Result<(), TimerError> {
+        self.timers.set(id, self.view.now, interval, true)
+    }
+
+    /// Cancels a timer. Does nothing if it is not set.
+    pub fn cancel_timer(&mut self, id: TimerId) {
+        self.timers.cancel(id);
+    }
+}

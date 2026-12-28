@@ -1,0 +1,39 @@
+# Roadmap
+
+Goals of each milestone are in the [specification](specification.md), section 19.
+This file tracks what is done.
+
+## v0.1 Desktop simulator: complete
+
+- [x] Workspace, portable core, SDK, UI crate
+- [x] Launcher, calculator, System Info
+- [x] Window, scripted headless mode, screenshots
+- [x] Unit, lifecycle, end-to-end and snapshot tests
+- [x] CI for Linux, macOS and Windows, and a `no_std` build
+- [x] Documentation
+
+Done early, from later milestones: notifications, timers, scrolling lists,
+application registration.
+
+## v0.2 UI framework: next
+
+- [ ] Text input with cursor movement
+- [ ] Toggle, value selector and progress bar
+- [ ] Dialog
+- [ ] Focus handling between widgets
+- [ ] Second theme and switching at runtime
+- [ ] Settings application, in memory at first, as the first user of all this
+
+## Later
+
+- v0.3 Application SDK: storage, stable API, example application
+- v0.4 Physical hardware: firmware workspace, display, keyboard, recovery
+- v0.5 Storage and power
+- v0.6 Connectivity
+- v0.7 Hardware expansion: GNSS, LoRa, audio, IMU, infrared
+- v0.8 Background services
+- v0.9 Reliability
+- v1.0 Stable release
+
+If the device arrives early, bring up display and keyboard (v0.4) before v0.3.
+The memory and SPI numbers can still change the design.

@@ -1,0 +1,172 @@
+use core::time::Duration;
+
+use astra_hal::{
+    input::{KeyCode, KeyEvent, KeyPhase, Modifiers},
+    time::Timestamp,
+};
+use astra_sdk::Action;
+
+/// How long a key is held before it starts repeating.
+const REPEAT_DELAY: Duration = Duration::from_millis(400);
+/// Time between repeats.
+const REPEAT_INTERVAL: Duration = Duration::from_millis(60);
+
+/// What a key press means to the system.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Intent {
+    /// Reserved by the system: return to the launcher.
+    Home,
+    /// Delivered to the active application.
+    Action(Action),
+}
+
+fn interpret(code: KeyCode, modifiers: Modifiers) -> Option<Intent> {
+    let action = match code {
+        KeyCode::Home => return Some(Intent::Home),
+        // Ctrl and Alt combinations are not text. None are assigned yet.
+        KeyCode::Char(_) if modifiers.ctrl || modifiers.alt => return None,
+        KeyCode::Char(c) => Action::Text(c),
+        KeyCode::Enter => Action::Confirm,
+        KeyCode::Escape => Action::Back,
+        KeyCode::Backspace => Action::Backspace,
+        KeyCode::Delete => Action::Delete,
+        KeyCode::Tab if modifiers.shift => Action::FocusPrevious,
+        KeyCode::Tab => Action::FocusNext,
+        KeyCode::Up => Action::Up,
+        KeyCode::Down => Action::Down,
+        KeyCode::Left => Action::Left,
+        KeyCode::Right => Action::Right,
+        KeyCode::Menu => Action::Menu,
+    };
+    Some(Intent::Action(action))
+}
+
+/// Only actions that are safe to run many times in a row repeat.
+fn repeats(action: Action) -> bool {
+    matches!(
+        action,
+        Action::Up
+            | Action::Down
+            | Action::Left
+            | Action::Right
+            | Action::Backspace
+            | Action::Text(_)
+    )
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Held {
+    code: KeyCode,
+    action: Action,
+    next: Timestamp,
+}
+
+/// Turns raw key transitions into semantic actions and generates repeats for
+/// the most recently pressed key.
+#[derive(Debug, Default)]
+pub(crate) struct Keyboard {
+    held: Option<Held>,
+}
+
+impl Keyboard {
+    pub fn handle(&mut self, event: KeyEvent, now: Timestamp) -> Option<Intent> {
+        if event.phase == KeyPhase::Released {
+            if self.held.is_some_and(|h| h.code == event.code) {
+                self.held = None;
+            }
+            return None;
+        }
+        let intent = interpret(event.code, event.modifiers);
+        self.held = match intent {
+            Some(Intent::Action(action)) if repeats(action) => Some(Held {
+                code: event.code,
+                action,
+                next: now + REPEAT_DELAY,
+            }),
+            _ => None,
+        };
+        intent
+    }
+
+    /// Returns at most one repeat per call. Late calls do not cause a burst.
+    pub fn poll_repeat(&mut self, now: Timestamp) -> Option<Action> {
+        let held = self.held.as_mut().filter(|h| h.next <= now)?;
+        held.next = now + REPEAT_INTERVAL;
+        Some(held.action)
+    }
+
+    pub fn next_deadline(&self) -> Option<Timestamp> {
+        self.held.map(|h| h.next)
+    }
+
+    /// Forgets the held key, for example when the focus changes.
+    pub fn reset(&mut self) {
+        self.held = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const fn at(ms: u64) -> Timestamp {
+        Timestamp::from_millis(ms)
+    }
+
+    fn key(code: KeyCode, phase: KeyPhase) -> KeyEvent {
+        KeyEvent {
+            code,
+            modifiers: Modifiers::default(),
+            phase,
+        }
+    }
+
+    #[test]
+    fn holding_a_key_repeats_without_bursts() {
+        let mut kb = Keyboard::default();
+        let intent = kb.handle(key(KeyCode::Down, KeyPhase::Pressed), at(0));
+        assert_eq!(intent, Some(Intent::Action(Action::Down)));
+        assert_eq!(kb.poll_repeat(at(399)), None);
+        assert_eq!(kb.poll_repeat(at(400)), Some(Action::Down));
+        assert_eq!(kb.poll_repeat(at(400)), None);
+        assert_eq!(kb.poll_repeat(at(5000)), Some(Action::Down));
+        assert_eq!(kb.poll_repeat(at(5000)), None);
+        kb.handle(key(KeyCode::Down, KeyPhase::Released), at(5001));
+        assert_eq!(kb.poll_repeat(at(9000)), None);
+    }
+
+    #[test]
+    fn releasing_another_key_keeps_the_repeat() {
+        let mut kb = Keyboard::default();
+        kb.handle(key(KeyCode::Up, KeyPhase::Pressed), at(0));
+        kb.handle(key(KeyCode::Down, KeyPhase::Pressed), at(10));
+        kb.handle(key(KeyCode::Up, KeyPhase::Released), at(20));
+        assert_eq!(kb.poll_repeat(at(500)), Some(Action::Down));
+    }
+
+    #[test]
+    fn confirm_and_back_never_repeat() {
+        for code in [KeyCode::Enter, KeyCode::Escape, KeyCode::Home] {
+            let mut kb = Keyboard::default();
+            kb.handle(key(code, KeyPhase::Pressed), at(0));
+            assert_eq!(kb.next_deadline(), None);
+        }
+    }
+
+    #[test]
+    fn control_combinations_are_not_text() {
+        let ctrl = Modifiers {
+            ctrl: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(interpret(KeyCode::Char('c'), ctrl), None);
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(
+            interpret(KeyCode::Tab, shift),
+            Some(Intent::Action(Action::FocusPrevious))
+        );
+    }
+}

@@ -1,0 +1,17 @@
+[package]
+name = "astra-core"
+description = "Astra OS runtime: event queue, input, application manager, compositor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+astra-hal.workspace = true
+astra-sdk.workspace = true
+astra-ui.workspace = true
+heapless.workspace = true

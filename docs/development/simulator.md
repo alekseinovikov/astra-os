@@ -1,0 +1,26 @@
+# Simulator
+
+`simulator::Machine` is a complete device in memory: the runtime, the real
+applications, a virtual panel and simulated hardware. The window and the script
+runner only feed it keys and time.
+
+- **Time is virtual.** `Machine::advance` stops at every deadline the runtime
+  reports, so timers and key repeat behave as they would in real time.
+- **The panel is separate from the framebuffer.** It receives only the rows that
+  the compositor sends, so an error in change detection becomes visible in
+  screenshots and tests.
+- **Hardware is configured** with `--battery`, `--charging` and `--clock`.
+  Passing `none` simulates missing hardware.
+
+## Snapshot tests
+
+`simulator/tests/snapshots.rs` compares screens with
+`simulator/tests/snapshots/*.png`. On a mismatch the actual image is saved and
+its path printed. After an intended change:
+
+```sh
+UPDATE_SNAPSHOTS=1 cargo test -p simulator --test snapshots
+```
+
+The images in `docs/screenshots` are for the README and are not compared. Create
+them again with `--script "... shot:docs/screenshots/<name>.png"`.
