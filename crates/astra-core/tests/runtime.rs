@@ -7,12 +7,13 @@ use astra_core::{AppRegistry, BootError, Compositor, EVENT_QUEUE_CAPACITY, Runti
 use astra_hal::{
     display::Display,
     input::{KeyCode, KeyEvent, KeyPhase, Modifiers},
+    storage::NoStorage,
     system::{PlatformInfo, SystemStatus, TimeOfDay},
     time::Timestamp,
 };
 use astra_sdk::{
     Action, AppContext, AppError, AppId, AppMetadata, AppState, Application, Event, EventResult,
-    Icon, Settings, SystemView, TimerId, Ui,
+    Icon, SystemView, TimerId, Ui,
 };
 use astra_ui::{embedded_graphics::pixelcolor::Rgb565, theme::ThemeId};
 
@@ -149,7 +150,7 @@ const PLATFORM: PlatformInfo = PlatformInfo {
 };
 
 struct Rig {
-    runtime: Runtime<Probes>,
+    runtime: Runtime<Probes, NoStorage>,
     log: Log,
 }
 
@@ -165,12 +166,7 @@ fn boot_with(configure: impl FnOnce(&mut Vec<Probe>)) -> Result<Rig, BootError> 
         })
         .into();
     configure(&mut probes);
-    let runtime = Runtime::boot(
-        Probes(probes),
-        PLATFORM,
-        Settings::default(),
-        Timestamp::BOOT,
-    )?;
+    let runtime = Runtime::boot(Probes(probes), NoStorage, PLATFORM, Timestamp::BOOT)?;
     Ok(Rig { runtime, log })
 }
 

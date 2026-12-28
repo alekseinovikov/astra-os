@@ -16,6 +16,16 @@ runner only feed it keys and time.
 
 In scripts, `type:` cannot contain spaces. Use the step `space` between words.
 
+## Saved state
+
+The window keeps notes and settings in `simulator-data/` in the current
+directory, which git ignores. Delete the directory to start fresh. Scripts use
+memory unless `--storage DIR` is given, so they never touch your data.
+`--storage none` simulates a device without storage.
+
+Closing the window saves everything. Stopping the process with Ctrl+C is like a
+power loss and can cost the last seconds.
+
 ## Snapshot tests
 
 `simulator/tests/snapshots.rs` compares screens with

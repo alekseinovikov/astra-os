@@ -1,7 +1,7 @@
 use astra_hal::system::{Battery, TimeOfDay};
 use chrono::Timelike;
 use simulator::{
-    Config,
+    Config, HostStorage,
     script::{self, Step},
 };
 
@@ -24,6 +24,9 @@ Options:
   --charging         Simulate a connected charger
   --clock HH:MM      Simulated time at boot, or `none`
                      (default: host time in a window, 14:32 in a script)
+  --storage WHERE    Where saved state is kept: a directory, `memory` or
+                     `none` (default: ./simulator-data in a window,
+                     memory in a script)
   --help             Show this help
 ";
 
@@ -34,6 +37,7 @@ pub enum Command {
 
 pub struct Options {
     pub config: Config,
+    pub storage: HostStorage,
     pub scale: usize,
     pub script: Option<Vec<Step>>,
 }
@@ -43,6 +47,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
     let mut config = Config::default();
     let mut scale = 4;
     let mut script = None;
+    let mut storage = None;
     let mut charging = false;
     let mut clock_given = false;
 
@@ -56,6 +61,13 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
                 scale = parse_in(&value()?, 1, 8)
                     .ok_or("--scale must be 1 to 8")?
                     .into();
+            }
+            "--storage" => {
+                storage = Some(match value()?.as_str() {
+                    "none" => HostStorage::None,
+                    "memory" => HostStorage::memory(),
+                    directory => HostStorage::Files(directory.into()),
+                });
             }
             "--battery" => {
                 config.battery = optional(&value()?, |v| {
@@ -94,8 +106,16 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
             minute: now.minute() as u8,
         });
     }
+    let storage = storage.unwrap_or_else(|| {
+        if script.is_some() {
+            HostStorage::memory()
+        } else {
+            HostStorage::Files("simulator-data".into())
+        }
+    });
     Ok(Command::Run(Options {
         config,
+        storage,
         scale,
         script,
     }))
@@ -139,6 +159,14 @@ mod tests {
     fn scripts_use_a_fixed_clock() {
         let o = options("--script enter").unwrap();
         assert_eq!(o.config.clock, Config::default().clock);
+    }
+
+    #[test]
+    fn scripts_do_not_touch_saved_data_by_default() {
+        let storage = |args| options(args).unwrap().storage;
+        assert_eq!(storage("--script enter"), HostStorage::memory());
+        assert_eq!(storage(""), HostStorage::Files("simulator-data".into()));
+        assert_eq!(storage("--storage none"), HostStorage::None);
     }
 
     #[test]

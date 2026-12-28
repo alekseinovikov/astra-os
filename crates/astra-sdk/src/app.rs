@@ -1,6 +1,9 @@
 use astra_ui::{Ui, icon::Icon, widgets::ActionHint};
 
-use crate::{AppContext, Event, SystemView};
+use crate::{
+    AppContext, Event, SystemView,
+    state::{StateError, StateReader, StateWriter},
+};
 
 /// Unique, stable application identifier, for example `astra.calculator`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,6 +92,24 @@ pub trait Application {
 
     /// Called when the application is closed.
     fn on_stop(&mut self, _ctx: &mut AppContext<'_>) {}
+
+    /// Version of the format written by [`save`](Self::save).
+    fn state_version(&self) -> u8 {
+        0
+    }
+
+    /// Writes everything that must survive a restart. Called some time after
+    /// [`AppContext::save_state`], at most 4,608 bytes.
+    fn save(&self, _out: &mut StateWriter<'_>) -> Result<(), StateError> {
+        Ok(())
+    }
+
+    /// Restores saved state. Called once at boot, before the application is
+    /// started, and only if something was saved. On an error, `self` must be
+    /// left unchanged; the data is then set aside.
+    fn restore(&mut self, _version: u8, _data: &mut StateReader<'_>) -> Result<(), StateError> {
+        Ok(())
+    }
 
     /// Key hints for the action bar.
     fn actions(&self) -> &[ActionHint] {

@@ -2,3 +2,4 @@
 .embuild/
 .DS_Store
 *.log
+/simulator-data/

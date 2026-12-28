@@ -15,8 +15,8 @@ Behaviour is described in [architecture/overview.md](architecture/overview.md).
 ## Known limitations
 
 - No firmware. Latency, frame rate and memory on the device are unknown.
-- No persistent storage: settings return to their defaults and notes are lost on
-  restart. Notes says so when it is opened.
+- Storage exists in the simulator only. The device needs an NVS or flash
+  implementation of the `Storage` trait (v0.5).
 - Notes holds 8 notes of 512 bytes. There is no selection, copy or undo.
 - Brightness is simulated by dimming the window. Screenshots ignore it, and the
   real backlight curve is unknown.
@@ -30,11 +30,9 @@ Behaviour is described in [architecture/overview.md](architecture/overview.md).
 
 ## Next task
 
-Storage for applications (v0.3), with Notes and Settings as its first users:
-both already lose data that the user cares about. It needs an interface that
-covers memory, host files and later NVS or microSD, versioned formats and few
-flash writes.
+If the device has arrived: v0.4, the firmware workspace with display and
+keyboard. Back up the factory flash first.
 
-General focus handling between widgets, the last open item of v0.2, has no user
-yet. Every screen so far is a list, an editor or a dialog. Build it when an
-application needs a form.
+Otherwise: a clock with stopwatch and countdown. It is the first application
+that has to do something while it is suspended, which the current timer rules do
+not allow, and so prepares background services (v0.8).

@@ -12,6 +12,7 @@ mod context;
 mod event;
 pub mod host;
 mod settings;
+pub mod state;
 
 pub use app::{AppEntry, AppError, AppId, AppMetadata, AppState, Application, EventResult};
 pub use context::{AppContext, SystemView, TimerError};

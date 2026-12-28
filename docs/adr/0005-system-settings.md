@@ -24,8 +24,7 @@ runtime applies it after the callback, like every other request.
 
 - Any application can change settings. That is acceptable while all of them are
   compiled in, and has to be revisited before loading foreign code.
-- Settings are lost on restart. Storage (v0.3, v0.5) can load a value before
-  `Runtime::boot` and save `Runtime::settings` when it changes, with a delay to
-  spare the flash.
+- Settings are saved like the state of an application, see
+  [ADR 6](0006-persistent-state.md).
 - A setting is added only together with something that obeys it. There is no
   sound setting, because there is no audio yet.

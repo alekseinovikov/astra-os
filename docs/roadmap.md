@@ -25,9 +25,15 @@ application registration.
 - [x] More themes (Paper, Amber) and switching at runtime
 - [x] Settings application: theme, brightness, key repeat; in memory only
 
+## v0.3 Application SDK: started
+
+- [x] Application registration, lifecycle, navigation
+- [x] Saved state for applications and settings; files in the simulator
+- [ ] Example application in the repository
+- [ ] API review before calling it stable
+
 ## Later
 
-- v0.3 Application SDK: storage, stable API, example application
 - v0.4 Physical hardware: firmware workspace, display, keyboard, recovery
 - v0.5 Storage and power
 - v0.6 Connectivity

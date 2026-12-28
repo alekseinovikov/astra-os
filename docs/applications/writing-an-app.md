@@ -105,6 +105,33 @@ Put logic into plain methods and test them directly. For behaviour in the
 system, use `simulator::Machine` as in `simulator/tests/system.rs`, and add a
 snapshot for the main screen.
 
+## Saving state
+
+Call `ctx.save_state()` after every change and implement three methods:
+
+```rust
+fn state_version(&self) -> u8 {
+    1
+}
+
+fn save(&self, out: &mut StateWriter<'_>) -> Result<(), StateError> {
+    out.bytes(&self.count.to_le_bytes())
+}
+
+fn restore(&mut self, version: u8, data: &mut StateReader<'_>) -> Result<(), StateError> {
+    if version != 1 {
+        return Err(StateError);
+    }
+    let bytes = data.bytes(4)?.try_into().map_err(|_| StateError)?;
+    self.count = u32::from_le_bytes(bytes);
+    Ok(())
+}
+```
+
+`restore` runs once at boot, before `on_start`, so `on_start` must not reset what
+it restored. Raise the version when the format changes and keep reading the old
+one. `SystemView::persistent` tells whether anything will survive a restart.
+
 ## Text input
 
 Keep the text in a `text::TextBuffer<N>`; it owns the cursor and returns an error

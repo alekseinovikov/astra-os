@@ -28,8 +28,8 @@ fn main() -> ExitCode {
 }
 
 fn run(options: &cli::Options) -> Result<(), Box<dyn Error>> {
-    let mut machine =
-        Machine::boot(options.config).map_err(|e| format!("system failed to boot: {e:?}"))?;
+    let mut machine = Machine::boot_with(options.config, options.storage.clone())
+        .map_err(|e| format!("system failed to boot: {e:?}"))?;
     match &options.script {
         Some(steps) => script::run(&mut machine, steps, options.scale)?,
         None => window::run(&mut machine, options.scale)?,

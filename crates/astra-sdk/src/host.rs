@@ -38,6 +38,8 @@ pub struct Requests {
     pub notification: Option<String<NOTIFICATION_CAPACITY>>,
     /// New system settings.
     pub settings: Option<Settings>,
+    /// Whether the state of the application has to be saved.
+    pub save: bool,
     /// Whether a redraw was requested.
     pub redraw: bool,
 }

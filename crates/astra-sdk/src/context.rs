@@ -19,6 +19,8 @@ pub struct SystemView<'a> {
     pub status: &'a SystemStatus,
     /// Platform description.
     pub platform: &'a PlatformInfo,
+    /// Whether saved state survives a restart.
+    pub persistent: bool,
     /// Settings in effect.
     pub settings: Settings,
     /// All registered applications. The first one is the home application.
@@ -80,6 +82,14 @@ impl<'a> AppContext<'a> {
     /// can be read from [`SystemView::settings`] from then on.
     pub fn change_settings(&mut self, settings: Settings) {
         self.requests.settings = Some(settings);
+    }
+
+    /// Saves the state of this application soon.
+    ///
+    /// Call it after every change. The system combines changes to spare the
+    /// flash, and saves at once when the application leaves the foreground.
+    pub fn save_state(&mut self) {
+        self.requests.save = true;
     }
 
     /// Redraws the screen even if the event is reported as ignored.

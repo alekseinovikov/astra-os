@@ -3,12 +3,13 @@ use core::time::Duration;
 use astra_hal::{
     display::Display,
     input::KeyEvent,
+    storage::Storage,
     system::{PlatformInfo, SystemStatus},
     time::Timestamp,
 };
 use astra_sdk::{
-    Action, AppContext, AppEntry, AppError, AppId, AppState, Application, Brightness, Event,
-    EventResult, InputEvent, RepeatSpeed, Settings, SystemView,
+    Action, AppContext, AppEntry, AppError, AppId, AppMetadata, AppState, Application, Brightness,
+    Event, EventResult, InputEvent, RepeatSpeed, Settings, SystemView,
     host::{NOTIFICATION_CAPACITY, Navigation, Requests, Timers},
 };
 use astra_ui::{Ui, widgets};
@@ -17,6 +18,7 @@ use heapless::{String, Vec};
 use crate::{
     Compositor, EventQueue, QueueFull,
     keyboard::{Intent, Keyboard},
+    persistence::{Persistence, SYSTEM},
 };
 
 /// Maximum number of registered applications.
@@ -25,6 +27,8 @@ pub const MAX_APPS: usize = 32;
 pub const EVENT_QUEUE_CAPACITY: usize = 32;
 
 const HOME: usize = 0;
+/// Name of the document with the system settings.
+const SYSTEM_DOCUMENT: &str = "astra.system";
 const NOTIFICATION_DURATION: Duration = Duration::from_millis(2500);
 /// Transitions allowed in response to one event. Guards against applications
 /// that launch each other from their lifecycle callbacks.
@@ -69,8 +73,9 @@ struct Toast {
 }
 
 /// The system: application manager, input, timers and rendering.
-pub struct Runtime<R> {
+pub struct Runtime<R, S> {
     registry: R,
+    persistence: Persistence<S>,
     entries: Vec<AppEntry, MAX_APPS>,
     active: usize,
     queue: EventQueue<KeyEvent, EVENT_QUEUE_CAPACITY>,
@@ -87,12 +92,13 @@ pub struct Runtime<R> {
     redraw: bool,
 }
 
-impl<R: AppRegistry> Runtime<R> {
-    /// Registers all applications and starts the home application.
+impl<R: AppRegistry, S: Storage> Runtime<R, S> {
+    /// Registers all applications, restores saved state and starts the home
+    /// application. Unreadable state does not prevent booting.
     pub fn boot(
         registry: R,
+        storage: S,
         platform: PlatformInfo,
-        settings: Settings,
         now: Timestamp,
     ) -> Result<Self, BootError> {
         let mut entries = Vec::<AppEntry, MAX_APPS>::new();
@@ -111,20 +117,22 @@ impl<R: AppRegistry> Runtime<R> {
         }
         let mut runtime = Self {
             registry,
+            persistence: Persistence::new(storage),
             entries,
             active: HOME,
             queue: EventQueue::new(),
-            keyboard: Keyboard::new(repeat_speed(&settings)),
+            keyboard: Keyboard::new(None),
             timers: Timers::default(),
             requests: Requests::default(),
             toast: None,
             platform,
             status: SystemStatus::default(),
-            settings,
+            settings: Settings::default(),
             sent_brightness: None,
             now,
             redraw: true,
         };
+        runtime.restore();
         runtime.enter(HOME).map_err(BootError::Home)?;
         runtime.apply_requests();
         Ok(runtime)
@@ -145,7 +153,7 @@ impl<R: AppRegistry> Runtime<R> {
     }
 
     /// Processes everything that is due at `now`, in a fixed order: queued
-    /// keys, key repeat, timers, notification expiry.
+    /// keys, key repeat, timers, saving, notification expiry.
     pub fn tick(&mut self, now: Timestamp) {
         self.now = self.now.max(now);
         let now = self.now;
@@ -169,6 +177,10 @@ impl<R: AppRegistry> Runtime<R> {
             // Timers have no default behaviour to fall back to.
             let _ = self.dispatch(Event::Timer(id));
         }
+        while let Some(slot) = self.persistence.due(now) {
+            self.save(slot);
+        }
+        self.apply_requests();
         if self.toast.as_ref().is_some_and(|t| t.expires <= now) {
             self.toast = None;
             self.redraw = true;
@@ -184,6 +196,7 @@ impl<R: AppRegistry> Runtime<R> {
         [
             self.keyboard.next_deadline(),
             self.timers.next_deadline(),
+            self.persistence.next_deadline(),
             self.toast.as_ref().map(|t| t.expires),
         ]
         .into_iter()
@@ -215,7 +228,8 @@ impl<R: AppRegistry> Runtime<R> {
         Ok(true)
     }
 
-    /// Stops all running applications, the active one first.
+    /// Stops all running applications, the active one first, and saves
+    /// everything that is not saved yet.
     pub fn shutdown(&mut self) {
         self.stop(self.active);
         for index in 0..self.entries.len() {
@@ -223,6 +237,74 @@ impl<R: AppRegistry> Runtime<R> {
         }
         // Applications may not navigate during shutdown.
         self.requests = Requests::default();
+        for slot in 0..=SYSTEM {
+            self.persistence.hurry(slot, self.now);
+        }
+        while let Some(slot) = self.persistence.due(self.now) {
+            self.save(slot);
+        }
+    }
+
+    /// Gives the storage back. Without [`shutdown`](Self::shutdown) before,
+    /// this is what a power loss leaves behind.
+    pub fn into_storage(self) -> S {
+        self.persistence.into_storage()
+    }
+
+    fn restore(&mut self) {
+        let settings = &mut self.settings;
+        let result = self
+            .persistence
+            .load(SYSTEM, SYSTEM_DOCUMENT, |version, data| {
+                *settings = Settings::load(version, data)?;
+                Ok(())
+            });
+        if result.is_err() {
+            self.requests.set_notification("Settings could not be read");
+        }
+        self.keyboard.set_speed(repeat_speed(&self.settings));
+
+        for (index, entry) in self.entries.iter().enumerate() {
+            let Some(app) = self.registry.get_mut(index) else {
+                continue;
+            };
+            let AppMetadata { id, name, .. } = entry.metadata;
+            let result = self
+                .persistence
+                .load(index, id.0, |version, data| app.restore(version, data));
+            if result.is_err() {
+                self.requests
+                    .set_notification(format_args!("{name}: data could not be read"));
+            }
+        }
+    }
+
+    fn save(&mut self, slot: usize) {
+        let now = self.now;
+        let (name, saved) = if slot == SYSTEM {
+            let settings = &self.settings;
+            let version = Settings::VERSION;
+            let saved = self
+                .persistence
+                .store(slot, SYSTEM_DOCUMENT, version, now, |out| {
+                    settings.save(out)
+                });
+            ("Settings", saved)
+        } else {
+            let Some(app) = self.registry.get(slot) else {
+                return;
+            };
+            let AppMetadata { id, name, .. } = self.entries[slot].metadata;
+            let version = app.state_version();
+            let saved = self
+                .persistence
+                .store(slot, id.0, version, now, |out| app.save(out));
+            (name, saved)
+        };
+        if !saved {
+            self.requests
+                .set_notification(format_args!("{name}: could not be saved"));
+        }
     }
 
     /// Identifier of the application in the foreground.
@@ -250,6 +332,7 @@ impl<R: AppRegistry> Runtime<R> {
             now: self.now,
             status: &self.status,
             platform: &self.platform,
+            persistent: self.persistence.is_available(),
             settings: self.settings,
             apps: &self.entries,
         }
@@ -314,6 +397,7 @@ impl<R: AppRegistry> Runtime<R> {
         {
             self.settings = settings;
             self.keyboard.set_speed(repeat_speed(&settings));
+            self.persistence.mark(SYSTEM, self.now);
             self.redraw = true;
         }
         if let Some(message) = self.requests.notification.take() {
@@ -346,6 +430,7 @@ impl<R: AppRegistry> Runtime<R> {
             self.entries[self.active].state = AppState::Suspended;
             self.with_app(self.active, |app, ctx| app.on_suspend(ctx));
         }
+        self.persistence.hurry(self.active, self.now);
         self.timers.clear();
         self.keyboard.reset();
         self.redraw = true;
@@ -395,10 +480,15 @@ impl<R: AppRegistry> Runtime<R> {
             now: self.now,
             status: &self.status,
             platform: &self.platform,
+            persistent: self.persistence.is_available(),
             settings: self.settings,
             apps: &self.entries,
         };
         let mut ctx = AppContext::new(view, &mut self.timers, &mut self.requests);
-        self.registry.get_mut(index).map(|app| call(app, &mut ctx))
+        let result = self.registry.get_mut(index).map(|app| call(app, &mut ctx));
+        if core::mem::take(&mut self.requests.save) {
+            self.persistence.mark(index, self.now);
+        }
+        result
     }
 }

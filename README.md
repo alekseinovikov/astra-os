@@ -18,9 +18,9 @@ SDK, and everything runs in a desktop simulator first.
 on a physical device. See [project status](docs/project-status.md) and the
 [roadmap](docs/roadmap.md).
 
-Working today: launcher, calculator, System Info, Notes, Settings with three
-themes, application lifecycle, timers, key repeat, notifications, scripted headless runs,
-screenshot tests.
+Working today: launcher, calculator, Notes, System Info, Settings with three
+themes, saved state, application lifecycle, timers, key repeat, notifications,
+scripted headless runs, screenshot tests.
 
 ## Quick start
 

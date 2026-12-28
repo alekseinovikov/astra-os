@@ -10,8 +10,9 @@ use astra_hal::{
     system::{Battery, PlatformInfo, SystemStatus, TimeOfDay},
     time::Timestamp,
 };
-use astra_sdk::Settings;
 use astra_ui::{embedded_graphics::pixelcolor::Rgb565, framebuffer::FrameBuffer};
+
+use crate::HostStorage;
 
 /// Initial state of the simulated hardware.
 #[derive(Clone, Copy, Debug)]
@@ -64,7 +65,7 @@ impl Display for Screen {
 
 /// A complete simulated device.
 pub struct Machine {
-    runtime: Runtime<Bundle>,
+    runtime: Runtime<Bundle, HostStorage>,
     compositor: Compositor,
     screen: Screen,
     config: Config,
@@ -72,8 +73,13 @@ pub struct Machine {
 }
 
 impl Machine {
-    /// Boots the system at time zero and draws the first frame.
+    /// Boots with empty in-memory storage.
     pub fn boot(config: Config) -> Result<Self, BootError> {
+        Self::boot_with(config, HostStorage::memory())
+    }
+
+    /// Boots the system at time zero and draws the first frame.
+    pub fn boot_with(config: Config, storage: HostStorage) -> Result<Self, BootError> {
         let platform = PlatformInfo {
             name: "Desktop simulator",
             cpu: config.cpu,
@@ -81,7 +87,7 @@ impl Machine {
             version: env!("CARGO_PKG_VERSION"),
         };
         let now = Timestamp::BOOT;
-        let runtime = Runtime::boot(Bundle::default(), platform, Settings::default(), now)?;
+        let runtime = Runtime::boot(Bundle::default(), storage, platform, now)?;
         let mut machine = Self {
             runtime,
             compositor: Compositor::new(),
@@ -105,7 +111,7 @@ impl Machine {
     }
 
     /// The running system.
-    pub fn runtime(&self) -> &Runtime<Bundle> {
+    pub fn runtime(&self) -> &Runtime<Bundle, HostStorage> {
         &self.runtime
     }
 
@@ -148,7 +154,12 @@ impl Machine {
         redrawn | self.step()
     }
 
-    /// Shuts the system down.
+    /// Cuts the power without a shutdown and returns the storage.
+    pub fn power_off(self) -> HostStorage {
+        self.runtime.into_storage()
+    }
+
+    /// Shuts the system down and saves everything.
     pub fn shutdown(&mut self) {
         self.runtime.shutdown();
     }

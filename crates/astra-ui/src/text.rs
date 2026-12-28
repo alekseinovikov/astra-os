@@ -38,6 +38,14 @@ impl<const N: usize> TextBuffer<N> {
         self.text.is_empty()
     }
 
+    /// Creates a buffer with the cursor behind the text.
+    pub fn from_text(text: &str) -> Result<Self, Full> {
+        Ok(Self {
+            text: String::try_from(text).map_err(|_| Full)?,
+            cursor: text.len(),
+        })
+    }
+
     /// Removes all text.
     pub fn clear(&mut self) {
         self.text.clear();

@@ -169,6 +169,8 @@ fn key_repeat_can_be_turned_off() {
     let mut machine = open_settings();
     (0..2).for_each(|_| machine.tap(KeyCode::Down));
     machine.tap(KeyCode::Enter);
+    // Lets the settings be saved.
+    machine.advance(Duration::from_secs(5));
     machine.key(KeyCode::Up, Modifiers::default(), KeyPhase::Pressed);
     assert_eq!(machine.runtime().next_deadline(), None);
 }

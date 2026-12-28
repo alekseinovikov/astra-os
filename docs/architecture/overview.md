@@ -42,7 +42,7 @@ release. Status is a value and not an event, so frequent updates only replace
 each other.
 
 `tick` always works in this order: queued keys, key repeat, timers by deadline,
-notification expiry. At most one repeat is generated per tick, and missed timer
+saving, notification expiry. At most one repeat is generated per tick, and missed timer
 periods are skipped, so a slow moment never causes a burst.
 
 Only the active application receives events. The system keeps `Home` for itself.
@@ -72,6 +72,14 @@ closed.
 the `SystemView` and replace it with `AppContext::change_settings`; the runtime
 applies it after the callback. See [ADR 5](../adr/0005-system-settings.md).
 
+## Saved state
+
+Each application can have one saved document, and the system settings are one
+more. The runtime decides when to write, checks integrity and keeps damaged data
+for recovery. The platform implements the `Storage` trait: files in the
+simulator, `NoStorage` where there is none. See
+[ADR 6](../adr/0006-persistent-state.md).
+
 ## Rendering
 
 The runtime draws the status bar, the application's content area, the action bar
@@ -92,8 +100,9 @@ Sizes on a 64-bit host; the 32-bit target is slightly smaller.
 |---|---|
 | Framebuffer | 64,800 |
 | Row hashes | 1,080 |
-| Runtime, including the state of all applications | 7,320 |
+| Runtime, including the state of all applications | 12,992 |
 | of which application state, mostly notes | 4,560 |
+| of which buffer for saving | 4,616 |
 
 The portable system does not use the heap. The budget for the device cannot be
 settled before v0.4: the ESP32-S3 has 512 KB of SRAM, but ESP-IDF, Wi-Fi, task

@@ -2,6 +2,8 @@ use core::time::Duration;
 
 use astra_ui::theme::ThemeId;
 
+use crate::state::{StateError, StateReader, StateWriter};
+
 /// Display brightness in steps of 10 percent. Never zero, so that the user
 /// can always find the way back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -100,9 +102,98 @@ impl Default for Settings {
     }
 }
 
+// The numbers below are stored. Never reuse one for another meaning.
+const THEMES: [(u8, ThemeId); 3] = [
+    (0, ThemeId::AstraDark),
+    (1, ThemeId::Paper),
+    (2, ThemeId::Amber),
+];
+const SPEEDS: [(u8, RepeatSpeed); 3] = [
+    (0, RepeatSpeed::Slow),
+    (1, RepeatSpeed::Normal),
+    (2, RepeatSpeed::Fast),
+];
+
+fn code<T: PartialEq>(table: &[(u8, T)], value: &T) -> Result<u8, StateError> {
+    let entry = table.iter().find(|(_, v)| v == value);
+    entry.map(|(code, _)| *code).ok_or(StateError)
+}
+
+fn value<T: Copy>(table: &[(u8, T)], code: u8) -> Result<T, StateError> {
+    let entry = table.iter().find(|(c, _)| *c == code);
+    entry.map(|(_, value)| *value).ok_or(StateError)
+}
+
+impl Settings {
+    /// Version of the format written by [`save`](Self::save).
+    pub const VERSION: u8 = 1;
+
+    /// Writes the settings for storage.
+    pub fn save(&self, out: &mut StateWriter<'_>) -> Result<(), StateError> {
+        out.u8(code(&THEMES, &self.theme)?)?;
+        out.u8(self.brightness.0)?;
+        out.u8(self.key_repeat.into())?;
+        out.u8(code(&SPEEDS, &self.repeat_speed)?)
+    }
+
+    /// Reads stored settings.
+    pub fn load(version: u8, data: &mut StateReader<'_>) -> Result<Self, StateError> {
+        if version != Self::VERSION {
+            return Err(StateError);
+        }
+        let theme = value(&THEMES, data.u8()?)?;
+        let brightness = Brightness(data.u8()?);
+        let in_range = (Brightness::MIN..=Brightness::MAX).contains(&brightness);
+        if !in_range || !brightness.0.is_multiple_of(Brightness::STEP) {
+            return Err(StateError);
+        }
+        Ok(Self {
+            theme,
+            brightness,
+            key_repeat: data.u8()? != 0,
+            repeat_speed: value(&SPEEDS, data.u8()?)?,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_setting_survives_a_round_trip() {
+        for theme in ThemeId::ALL {
+            for repeat_speed in RepeatSpeed::ALL {
+                let settings = Settings {
+                    theme,
+                    brightness: Brightness::MIN,
+                    key_repeat: false,
+                    repeat_speed,
+                };
+                let mut buffer = [0; 4];
+                settings.save(&mut StateWriter::new(&mut buffer)).unwrap();
+                let loaded = Settings::load(1, &mut StateReader::new(&buffer));
+                assert_eq!(loaded, Ok(settings));
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_settings_are_rejected() {
+        let load = |version, data: &[u8]| Settings::load(version, &mut StateReader::new(data));
+        assert!(load(1, &[0, 80, 1, 1]).is_ok());
+        for data in [
+            [9, 80, 1, 1],
+            [0, 0, 1, 1],
+            [0, 85, 1, 1],
+            [0, 110, 1, 1],
+            [0, 80, 1, 9],
+        ] {
+            assert_eq!(load(1, &data), Err(StateError), "{data:?}");
+        }
+        assert_eq!(load(1, &[0, 80, 1]), Err(StateError));
+        assert_eq!(load(2, &[0, 80, 1, 1]), Err(StateError));
+    }
 
     #[test]
     fn brightness_stays_visible_and_in_range() {

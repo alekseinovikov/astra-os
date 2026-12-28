@@ -54,6 +54,9 @@ const FIELDS: &[(&str, Field)] = &[
         Some(m) => write!(out, "{} of {} KB", m.free / 1024, m.total / 1024),
         None => out.write_str("not reported"),
     }),
+    ("Storage", |v, out| {
+        out.write_str(if v.persistent { "available" } else { "none" })
+    }),
     ("Applications", |v, out| write!(out, "{}", v.apps.len())),
 ];
 
@@ -152,6 +155,7 @@ mod tests {
             now: Timestamp::from_millis(now),
             status: &status,
             platform: &platform,
+            persistent: false,
             settings: Settings::default(),
             apps: &[],
         };

@@ -8,10 +8,13 @@
 use std::{fs, path::Path, time::Duration};
 
 use astra_hal::system::Battery;
-use simulator::{Config, Machine, screenshot, script};
+use simulator::{Config, HostStorage, Machine, screenshot, script};
 
 fn check(name: &str, config: Config, steps: &str) {
-    let mut machine = Machine::boot(config).unwrap();
+    compare(name, Machine::boot(config).unwrap(), steps);
+}
+
+fn compare(name: &str, mut machine: Machine, steps: &str) {
     script::run(&mut machine, &script::parse(steps).unwrap(), 1).unwrap();
     let file = format!("{name}.png");
     let expected = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -125,7 +128,8 @@ fn notes_list() {
 
 #[test]
 fn notes_warn_about_missing_storage() {
-    check("notes-empty", Config::default(), "down enter");
+    let machine = Machine::boot_with(Config::default(), HostStorage::None).unwrap();
+    compare("notes-empty", machine, "down enter");
 }
 
 #[test]

@@ -1,8 +1,7 @@
 //! Short text notes. The first line of a note is its title.
 //!
-//! Notes are kept in memory until the system has storage for applications.
-//! They survive closing the application but not a restart, and the user is
-//! told so.
+//! Notes stay in memory while the system runs and are saved after changes. On
+//! a device without storage they are lost on restart, and the user is told so.
 #![cfg_attr(not(test), no_std)]
 
 use astra_sdk::{
@@ -11,6 +10,7 @@ use astra_sdk::{
     display::WIDTH,
     embedded_graphics::prelude::*,
     heapless::Vec,
+    state::{StateError, StateReader, StateWriter},
     text::TextBuffer,
     widgets::{self, ActionHint, CONTENT_HEIGHT, ListState, TEXT_LINE_HEIGHT},
 };
@@ -106,6 +106,12 @@ impl Notes {
         let Some(note) = self.notes.get_mut(index) else {
             return EventResult::Ignored;
         };
+        if matches!(
+            action,
+            Action::Text(_) | Action::Confirm | Action::Backspace | Action::Delete
+        ) {
+            ctx.save_state();
+        }
         match action {
             Action::Back => {
                 self.finish_editing(index);
@@ -142,7 +148,13 @@ impl Notes {
         }
     }
 
-    fn on_delete(&mut self, index: usize, confirmed: bool, action: Action) -> EventResult {
+    fn on_delete(
+        &mut self,
+        index: usize,
+        confirmed: bool,
+        action: Action,
+        ctx: &mut AppContext<'_>,
+    ) -> EventResult {
         match action {
             Action::Left | Action::Right | Action::FocusNext | Action::FocusPrevious => {
                 let confirmed = match action {
@@ -157,6 +169,7 @@ impl Notes {
                 if confirmed && index < self.notes.len() {
                     self.notes.remove(index);
                     self.select(self.list.selected());
+                    ctx.save_state();
                 }
             }
             Action::Back => self.mode = Mode::List,
@@ -186,7 +199,7 @@ impl Application for Notes {
         AppMetadata {
             id: AppId("astra.notes"),
             name: "Notes",
-            description: "Short texts, kept in memory",
+            description: "Short texts",
             icon: &ICON,
         }
     }
@@ -194,7 +207,9 @@ impl Application for Notes {
     fn on_start(&mut self, ctx: &mut AppContext<'_>) -> Result<(), AppError> {
         self.mode = Mode::List;
         self.list = ListState::default();
-        ctx.notify("Notes are lost on restart");
+        if !ctx.view().persistent {
+            ctx.notify("Notes are lost on restart");
+        }
         Ok(())
     }
 
@@ -205,7 +220,9 @@ impl Application for Notes {
         match self.mode {
             Mode::List => self.on_list(input.action, ctx),
             Mode::Edit { index, .. } => self.on_edit(index, input.action, ctx),
-            Mode::Delete { index, confirmed } => self.on_delete(index, confirmed, input.action),
+            Mode::Delete { index, confirmed } => {
+                self.on_delete(index, confirmed, input.action, ctx)
+            }
         }
     }
 
@@ -213,6 +230,30 @@ impl Application for Notes {
         if let Mode::Edit { index, .. } = self.mode {
             self.finish_editing(index);
         }
+    }
+
+    fn state_version(&self) -> u8 {
+        1
+    }
+
+    fn save(&self, out: &mut StateWriter<'_>) -> Result<(), StateError> {
+        // A note that was just created is still empty and not worth saving.
+        let notes = || self.notes.iter().filter(|n| !n.is_empty());
+        out.u8(notes().count() as u8)?;
+        notes().try_for_each(|note| out.str(note.text()))
+    }
+
+    fn restore(&mut self, version: u8, data: &mut StateReader<'_>) -> Result<(), StateError> {
+        if version != 1 {
+            return Err(StateError);
+        }
+        let mut notes = Vec::new();
+        for _ in 0..data.u8()? {
+            let note = Note::from_text(data.str()?).map_err(|_| StateError)?;
+            notes.push(note).map_err(|_| StateError)?;
+        }
+        self.notes = notes;
+        Ok(())
     }
 
     fn actions(&self) -> &[ActionHint] {
@@ -290,6 +331,7 @@ mod tests {
                 now: Timestamp::BOOT,
                 status: &SystemStatus::default(),
                 platform: &platform,
+                persistent: false,
                 settings: Settings::default(),
                 apps: &[],
             };
@@ -362,6 +404,33 @@ mod tests {
         let message = act(&mut notes, [Action::Text('y'); NOTE_SIZE]);
         assert_eq!(message.as_deref(), Some("This note is full"));
         assert_eq!(notes.notes[0].text().len(), NOTE_SIZE);
+    }
+
+    #[test]
+    fn a_full_notebook_fits_into_the_state() {
+        let mut notes = Notes::default();
+        for _ in 0..MAX_NOTES {
+            let note = Note::from_text(&"n".repeat(NOTE_SIZE)).unwrap();
+            notes.notes.push(note).unwrap();
+        }
+        // The capacity guaranteed by the system.
+        let mut buffer = [0; 4608];
+        let mut out = StateWriter::new(&mut buffer);
+        notes.save(&mut out).unwrap();
+        let mut restored = Notes::default();
+        restored.restore(1, &mut StateReader::new(&buffer)).unwrap();
+        assert_eq!(restored.notes, notes.notes);
+    }
+
+    #[test]
+    fn damaged_state_changes_nothing() {
+        let mut notes = Notes::default();
+        write(&mut notes, "kept");
+        // Announces two notes but contains one.
+        let data = [2, 1, 0, b'x'];
+        assert!(notes.restore(1, &mut StateReader::new(&data)).is_err());
+        assert!(notes.restore(9, &mut StateReader::new(&[0])).is_err());
+        assert_eq!(titles(&notes), ["kept"]);
     }
 
     #[test]
