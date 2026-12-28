@@ -21,6 +21,8 @@ from the serial port and saved state in emulated flash. See
 - The firmware has no drivers for the Cardputer and has never run on a chip.
   Latency and frame rate on the device are unknown.
 - CI does not build the firmware.
+- CI tests on Linux only. The simulator is meant to work on macOS and Windows
+  too, but Windows was last tested on 2026-12-28.
 - Storage in NVS flash was tested in QEMU only.
 - Notes holds 8 notes of 512 bytes. There is no selection, copy or undo.
 - Brightness is simulated by dimming the window. Screenshots ignore it, and the

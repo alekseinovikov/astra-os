@@ -9,7 +9,8 @@ This file tracks what is done.
 - [x] Launcher, calculator, System Info
 - [x] Window, scripted headless mode, screenshots
 - [x] Unit, lifecycle, end-to-end and snapshot tests
-- [x] CI for Linux, macOS and Windows, and a `no_std` build
+- [x] CI for Linux, macOS and Windows (Linux only since 2026-12-28), and a
+      `no_std` build
 - [x] Documentation
 
 Done early, from later milestones: notifications, timers, scrolling lists,

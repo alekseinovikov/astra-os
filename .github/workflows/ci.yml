@@ -24,12 +24,9 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
 
+  # Linux only: the product is the device, and macOS is where development happens.
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal
@@ -40,7 +37,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: snapshots-${{ matrix.os }}
+          name: snapshots
           path: target/tmp/*.png
           if-no-files-found: ignore
 

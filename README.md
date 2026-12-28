@@ -89,7 +89,8 @@ Further reading:
 | Platform | State |
 |---|---|
 | macOS (Apple silicon) | Developed and run here |
-| Linux, Windows | Built and tested by CI; the window has not been checked by hand |
+| Linux | Built and tested by CI; the window has not been checked by hand |
+| Windows | Tests last passed on 2026-12-28, no longer checked by CI |
 | Cardputer ADV | Planned for v0.4 |
 
 ## License
