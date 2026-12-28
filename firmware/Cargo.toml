@@ -5,6 +5,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
+default-run = "astra-firmware"
 
 # Separate from the main workspace: another toolchain and another target.
 [workspace]
@@ -13,12 +14,18 @@ publish = false
 name = "astra-firmware"
 harness = false
 
+[[bin]]
+name = "keyboard-test"
+harness = false
+
 [dependencies]
 app-bundle = { path = "../apps/bundle" }
+astra-cardputer = { path = "../crates/astra-cardputer" }
 astra-core = { path = "../crates/astra-core" }
 astra-hal = { path = "../crates/astra-hal" }
 astra-terminal = { path = "../crates/astra-terminal" }
 astra-ui = { path = "../crates/astra-ui" }
+embedded-hal = "1.0"
 esp-idf-svc = "0.54.2"
 log = "0.4"
 # esp-idf-sys 0.39.0 does not build with 0.2.192 (esp-rs/esp-idf#673).

@@ -101,6 +101,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "astra-cardputer"
+version = "0.1.0"
+dependencies = [
+ "astra-hal",
+ "embedded-hal 1.0.0",
+]
+
+[[package]]
 name = "astra-core"
 version = "0.1.0"
 dependencies = [
@@ -115,10 +123,12 @@ name = "astra-firmware"
 version = "0.1.0"
 dependencies = [
  "app-bundle",
+ "astra-cardputer",
  "astra-core",
  "astra-hal",
  "astra-terminal",
  "astra-ui",
+ "embedded-hal 1.0.0",
  "embuild",
  "esp-idf-svc",
  "libc",

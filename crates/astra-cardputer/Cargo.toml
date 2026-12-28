@@ -1,0 +1,15 @@
+[package]
+name = "astra-cardputer"
+description = "Portable drivers for the M5Stack Cardputer ADV"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+astra-hal.workspace = true
+embedded-hal.workspace = true

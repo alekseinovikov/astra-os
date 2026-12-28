@@ -14,7 +14,7 @@ cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
 cargo test
 cargo test -p simulator --features example --test example
-cargo build -p app-bundle --target thumbv7em-none-eabihf   # proves no_std
+cargo build -p app-bundle -p astra-cardputer --target thumbv7em-none-eabihf   # proves no_std
 UPDATE_SNAPSHOTS=1 cargo test -p simulator --test snapshots
 ```
 
@@ -38,7 +38,8 @@ snapshot images before committing them.
 | Something applications ask the system for | `crates/astra-sdk`, carried out in `crates/astra-core` |
 | New kind of hardware value or driver contract | `crates/astra-hal` |
 | Simulated hardware | `simulator/src/machine.rs` |
-| ESP32-S3 platform and drivers | `firmware/`, a workspace of its own |
+| ESP32-S3 platform | `firmware/`, a workspace of its own |
+| Portable drivers for the Cardputer | `crates/astra-cardputer` |
 | Input from a serial terminal | `crates/astra-terminal` |
 
 ## Architectural rules

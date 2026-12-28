@@ -39,7 +39,9 @@ application registration.
 - [x] Firmware workspace, running in QEMU
 - [x] Saved state in NVS flash, tested in QEMU
 - [x] Firmware build in CI
-- [ ] Display and keyboard drivers
+- [x] Keyboard driver, tested with a simulated chip only
+- [ ] Display driver
+- [ ] Keyboard connected to the system
 - [ ] Backup and recovery of the factory firmware
 - [ ] First run on the device
 

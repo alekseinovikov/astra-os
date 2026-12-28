@@ -9,7 +9,8 @@ Sources:
 - [K] <https://docs.m5stack.com/en/core/Cardputer_Mesh_Kit>
 - [C] <https://docs.m5stack.com/en/cap/Cap_LoRa-1262>
 - [G] M5GFX 0.3.2, `extras/board_spec/boards/m5cardputer_adv.json`
-- [L] M5Cardputer library, `src/utility/Keyboard/`
+- [L] M5Cardputer library, `src/utility/Keyboard/`, commit 3723771
+- [T] TCA8418 datasheet, TI SCPS215G, <https://www.ti.com/lit/ds/symlink/tca8418.pdf>
 
 ## Core
 
@@ -75,8 +76,14 @@ Fn Shift a s d f g h j k l    ; [Up]    '  Enter
 Ctrl Opt Alt z x c v b n m    , [Left]  . [Down]  / [Right]  Space
 ```
 
-There are no dedicated arrow, Escape, Home or Menu keys. Proposed mapping, to be
-decided once the device is in use:
+The controller answers at I2C address 0x34 at up to 1 MHz [T]; M5Stack uses
+400 kHz [L]. It scans the matrix every 25 ms and stores ten events. An overflow
+is only reported if `OVR_FLOW_IEN` and `OVR_FLOW_M` are both set (errata) [T].
+The interrupt line is low while events are waiting [T].
+
+There are no dedicated arrow, Escape, Home or Menu keys. The driver in
+`crates/astra-cardputer` maps them like this, to be reviewed once the device is
+in use:
 
 | Astra key | Cardputer |
 |---|---|
@@ -96,6 +103,21 @@ decided once the device is in use:
   868 MHz band (power, duty cycle, channels) and make the region an explicit
   setting. This has **not** been researched yet.
 
+## First keyboard test
+
+`firmware/src/bin/keyboard-test.rs` prints every key event to the serial port. It
+needs no display. Flashing it replaces the factory program, so **make the backup
+below first**:
+
+```sh
+cd firmware
+espflash flash --monitor --partition-table partitions.csv --flash-size 8mb \
+    target/xtensa-esp32s3-espidf/debug/keyboard-test
+```
+
+Check that all 56 keys report what is printed on them, that every press has a
+release, and what happens when three or more keys are held.
+
 ## Before flashing anything
 
 1. Back up the complete flash of the new device and keep the file:
@@ -108,5 +130,5 @@ decided once the device is in use:
 
 ## Not found in these sources
 
-I2C addresses, the microphone part, LoRa SPI clock limits, and a step-by-step
+The other I2C addresses, the microphone part, LoRa SPI clock limits, and a step-by-step
 restore procedure. Check the schematics and datasheets during v0.4.

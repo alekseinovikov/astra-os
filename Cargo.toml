@@ -24,6 +24,7 @@ app-settings = { path = "apps/settings" }
 app-system-info = { path = "apps/system-info" }
 app-bundle = { path = "apps/bundle" }
 
+embedded-hal = "1.0"
 embedded-graphics = { version = "0.8.2", default-features = false }
 heapless = { version = "0.9.4", default-features = false }
 
