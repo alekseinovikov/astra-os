@@ -18,6 +18,10 @@ harness = false
 name = "keyboard-test"
 harness = false
 
+[[bin]]
+name = "screen-test"
+harness = false
+
 [dependencies]
 app-bundle = { path = "../apps/bundle" }
 astra-cardputer = { path = "../crates/astra-cardputer" }

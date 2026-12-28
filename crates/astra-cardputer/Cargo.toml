@@ -13,3 +13,8 @@ workspace = true
 [dependencies]
 astra-hal.workspace = true
 embedded-hal.workspace = true
+embedded-graphics.workspace = true
+mipidsi.workspace = true
+
+[dev-dependencies]
+astra-ui.workspace = true

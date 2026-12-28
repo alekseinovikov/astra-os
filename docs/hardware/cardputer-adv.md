@@ -10,6 +10,8 @@ Sources:
 - [C] <https://docs.m5stack.com/en/cap/Cap_LoRa-1262>
 - [G] M5GFX 0.3.2, `extras/board_spec/boards/m5cardputer_adv.json`
 - [L] M5Cardputer library, `src/utility/Keyboard/`, commit 3723771
+- [S] ST7789VW datasheet, Sitronix 1.0,
+  <https://www.waveshare.com/w/upload/a/ae/ST7789_Datasheet.pdf>
 - [T] TCA8418 datasheet, TI SCPS215G, <https://www.ti.com/lit/ds/symlink/tca8418.pdf>
 
 ## Core
@@ -50,6 +52,11 @@ ST7789V2, 135x240 in native orientation, offset x 52 and y 40, rotation offset 1
 colours inverted. SPI at 40 MHz for writes and 16 MHz for reads. Backlight PWM at
 256 Hz [G]. A full frame of 64,800 bytes takes about 13 ms at 40 MHz (computed,
 not measured).
+
+In landscape this gives address mode 0x6C (BGR), first column 40 and first row 53
+(computed from `Panel_LCD` in M5GFX, commit 7b6f7d1). The backlight starts at 1/16
+of the full duty [G]. After a reset the chip needs 120 ms before it can leave sleep
+mode [S].
 
 ## Keyboard
 
@@ -102,6 +109,24 @@ in use:
 - Before any transmission code: check the current Estonian and EU rules for the
   868 MHz band (power, duty cycle, channels) and make the region an explicit
   setting. This has **not** been researched yet.
+
+## First screen test
+
+`firmware/src/bin/screen-test.rs` shows this picture and fades the backlight. Flash
+it like the keyboard test below, with `screen-test` as the last part of the path,
+and **make the backup first**.
+
+![Red, green and blue bars in a white frame](screen-test.png)
+
+| What you see | What is wrong |
+|---|---|
+| An edge of the frame is missing, or there is a gap outside it | Offset |
+| Triangle not in the top left corner, or mirrored letters | Orientation |
+| Bars do not match the letters R, G, B | Colour order or inversion |
+| Flicker, noise or shifted parts | Lower the clock from 40 MHz |
+| Nothing, but the backlight fades | Reset, data/command or bus pins |
+
+Write down the transfer time that it prints.
 
 ## First keyboard test
 

@@ -40,8 +40,8 @@ application registration.
 - [x] Saved state in NVS flash, tested in QEMU
 - [x] Firmware build in CI
 - [x] Keyboard driver, tested with a simulated chip only
-- [ ] Display driver
-- [ ] Keyboard connected to the system
+- [x] Display driver, tested with a simulated chip only
+- [ ] Display and keyboard connected to the system
 - [ ] Backup and recovery of the factory firmware
 - [ ] First run on the device
 

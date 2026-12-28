@@ -7,6 +7,10 @@
 
 mod keyboard;
 mod layout;
+mod screen;
 mod tca8418;
 
 pub use keyboard::Keyboard;
+/// A picture that shows wrong offsets, orientation and colours.
+pub use mipidsi::TestImage;
+pub use screen::{SCREEN_BUFFER, Screen, ScreenError};
