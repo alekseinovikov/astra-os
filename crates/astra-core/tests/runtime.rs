@@ -63,6 +63,18 @@ impl Application for Probe {
                 self.record(format_args!("timer{n}"));
                 return EventResult::Handled;
             }
+            Event::Alarm => {
+                self.record("alarm");
+                // Everything that the background must not be able to do.
+                ctx.launch(AppId(self.id));
+                let mut settings = ctx.view().settings;
+                settings.theme = ThemeId::Paper;
+                ctx.change_settings(settings);
+                ctx.set_interval(TimerId(9), Duration::from_millis(1))
+                    .unwrap();
+                ctx.notify("ring");
+                return EventResult::Handled;
+            }
             Event::Input(input) => input,
         };
         let repeat = if input.repeat { "+" } else { "" };
@@ -81,6 +93,8 @@ impl Application for Probe {
                 ctx.change_settings(settings);
             }
             Action::Text('n') => ctx.notify("hello"),
+            Action::Text('r') => ctx.set_alarm(Duration::from_millis(100)),
+            Action::Text('R') => ctx.cancel_alarm(),
             Action::Text('t') => ctx
                 .set_interval(TimerId(1), Duration::from_millis(100))
                 .unwrap(),
@@ -357,6 +371,48 @@ fn timers_belong_to_the_active_application() {
     rig.tick(1000);
     assert!(rig.take_log().is_empty());
     assert_eq!(rig.runtime.next_deadline(), None);
+}
+
+#[test]
+fn an_alarm_reaches_a_suspended_application_once() {
+    let mut rig = boot();
+    rig.type_text("ar");
+    rig.tap(KeyCode::Home);
+    rig.type_text("bt");
+    rig.take_log();
+    assert_eq!(
+        rig.runtime.next_deadline(),
+        Some(Timestamp::from_millis(100))
+    );
+    rig.tick(100);
+    assert_eq!(rig.take_log(), ["b:timer1", "a:alarm"]);
+    assert_eq!(rig.runtime.notification(), Some("ring"));
+    // It could neither come to the front, change settings nor set timers.
+    assert_eq!(rig.active(), "b");
+    assert_eq!(rig.runtime.settings().theme, ThemeId::AstraDark);
+    rig.tick(200);
+    assert_eq!(rig.take_log(), ["b:timer1"]);
+}
+
+#[test]
+fn an_alarm_ends_with_its_application() {
+    let mut rig = boot();
+    rig.type_text("arq");
+    assert_eq!(rig.active(), "home");
+    assert_eq!(rig.runtime.next_deadline(), None);
+    rig.type_text("arR");
+    assert_eq!(rig.runtime.next_deadline(), None);
+}
+
+#[test]
+fn the_active_application_gets_its_alarm_too() {
+    let mut rig = boot();
+    rig.type_text("ar");
+    rig.take_log();
+    rig.tick(99);
+    assert!(rig.take_log().is_empty());
+    rig.tick(100);
+    assert_eq!(rig.take_log(), ["a:alarm"]);
 }
 
 #[test]

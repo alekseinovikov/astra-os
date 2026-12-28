@@ -30,6 +30,7 @@ application registration.
 
 - [x] Application registration, lifecycle, navigation
 - [x] Saved state for applications and settings; files in the simulator
+- [x] Alarms for suspended applications; Clock with stopwatch and countdown
 - [ ] Example application in the repository
 - [ ] API review before calling it stable
 

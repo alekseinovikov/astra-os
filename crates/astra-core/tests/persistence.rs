@@ -45,7 +45,7 @@ impl Application for Letter {
                 Action::Up => ctx.save_state(),
                 _ => return EventResult::Ignored,
             },
-            Event::Timer(_) => {}
+            Event::Timer(_) | Event::Alarm => {}
         }
         EventResult::Handled
     }

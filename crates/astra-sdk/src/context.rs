@@ -109,6 +109,25 @@ impl<'a> AppContext<'a> {
         self.timers.set(id, self.view.now, interval, true)
     }
 
+    /// Sends [`Event::Alarm`](crate::Event::Alarm) once after `delay`, even if
+    /// the application is suspended by then. Each application has one alarm;
+    /// setting it again replaces it.
+    ///
+    /// In the background, an application can show a notification, save its state
+    /// and set the alarm again. Requests to navigate or to change settings are
+    /// dropped, and so are timers. Closing the application or restarting the
+    /// system cancels the alarm.
+    pub fn set_alarm(&mut self, delay: Duration) {
+        // A zero delay would never let the event loop go idle.
+        let delay = delay.max(Duration::from_millis(1));
+        self.requests.alarm = Some(Some(self.view.now + delay));
+    }
+
+    /// Cancels the alarm. Does nothing if it is not set.
+    pub fn cancel_alarm(&mut self) {
+        self.requests.alarm = Some(None);
+    }
+
     /// Cancels a timer. Does nothing if it is not set.
     pub fn cancel_timer(&mut self, id: TimerId) {
         self.timers.cancel(id);

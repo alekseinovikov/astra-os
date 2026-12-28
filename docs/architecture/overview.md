@@ -42,10 +42,10 @@ release. Status is a value and not an event, so frequent updates only replace
 each other.
 
 `tick` always works in this order: queued keys, key repeat, timers by deadline,
-saving, notification expiry. At most one repeat is generated per tick, and missed timer
-periods are skipped, so a slow moment never causes a burst.
+alarms, saving, notification expiry. At most one repeat is generated per tick,
+and missed timer periods are skipped, so a slow moment never causes a burst.
 
-Only the active application receives events. The system keeps `Home` for itself.
+Only the active application receives events, except for alarms. The system keeps `Home` for itself.
 `Back` goes to the application first; if it is ignored, the application is
 closed.
 
@@ -62,7 +62,8 @@ closed.
 - An application that fails to start goes back to Stopped, and the launcher
   shows its error.
 - Timers belong to the active application and are cancelled when it leaves the
-  foreground.
+  foreground. An alarm also reaches a suspended application, see
+  [ADR 7](../adr/0007-alarms.md).
 - Requests made in a callback are carried out after it returns. At most four
   transitions can follow one event, which stops launch loops.
 
@@ -100,8 +101,8 @@ Sizes on a 64-bit host; the 32-bit target is slightly smaller.
 |---|---|
 | Framebuffer | 64,800 |
 | Row hashes | 1,080 |
-| Runtime, including the state of all applications | 12,992 |
-| of which application state, mostly notes | 4,560 |
+| Runtime, including the state of all applications | 13,576 |
+| of which application state, mostly notes | 4,616 |
 | of which buffer for saving | 4,616 |
 
 The portable system does not use the heap. The budget for the device cannot be

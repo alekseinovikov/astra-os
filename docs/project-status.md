@@ -9,7 +9,9 @@ Updated: 2026-12-28
 
 ## Works
 
-Launcher, calculator, Notes, System Info and Settings in the simulator, as a window and headless.
+Launcher, calculator, Notes, Clock, System Info and Settings in the simulator, as
+a window and headless. Clock has a stopwatch and a countdown that also ends in the
+background.
 Behaviour is described in [architecture/overview.md](architecture/overview.md).
 
 The same system runs as ESP32-S3 firmware in QEMU, with a virtual panel, keys
@@ -24,6 +26,8 @@ from the serial port and saved state in emulated flash. See
 - CI tests on Linux only. The simulator is meant to work on macOS and Windows
   too, but Windows was last tested on 2026-12-28.
 - Storage in NVS flash was tested in QEMU only.
+- The clock cannot be set, and there are no alarms at a time of day. A running
+  countdown or stopwatch is lost on restart. There is no sound.
 - Notes holds 8 notes of 512 bytes. There is no selection, copy or undo.
 - Brightness is simulated by dimming the window. Screenshots ignore it, and the
   real backlight curve is unknown.
@@ -40,6 +44,5 @@ from the serial port and saved state in emulated flash. See
 If the device has arrived: v0.4, drivers for display and keyboard in
 `firmware/`. Back up the factory flash first.
 
-Otherwise: a clock with stopwatch and countdown. It is the first application
-that has to do something while it is suspended, which the current timer rules do
-not allow, and so prepares background services (v0.8).
+Otherwise: an example application and a review of the SDK (v0.3), so that the
+API can be called stable.

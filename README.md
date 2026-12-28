@@ -9,6 +9,7 @@ SDK, and everything runs in a desktop simulator first.
 |---|---|
 | ![Launcher](docs/screenshots/launcher.png) | ![Calculator](docs/screenshots/calculator.png) |
 | ![Notes](docs/screenshots/notes.png) | ![Dialog](docs/screenshots/notes-delete.png) |
+| ![Clock](docs/screenshots/clock.png) | ![Timer](docs/screenshots/clock-timer.png) |
 | ![System Info](docs/screenshots/system-info.png) | ![Settings](docs/screenshots/settings.png) |
 | ![Paper theme](docs/screenshots/settings-paper.png) | ![Amber theme](docs/screenshots/launcher-amber.png) |
 
@@ -19,8 +20,8 @@ in an [emulator](docs/development/emulator.md) only, and nothing has been tested
 on a physical device. See [project status](docs/project-status.md) and the
 [roadmap](docs/roadmap.md).
 
-Working today: launcher, calculator, Notes, System Info, Settings with three
-themes, saved state, application lifecycle, timers, key repeat, notifications,
+Working today: launcher, calculator, Notes, Clock, System Info, Settings with
+three themes, saved state, application lifecycle, timers, key repeat, notifications,
 scripted headless runs, screenshot tests.
 
 ## Quick start

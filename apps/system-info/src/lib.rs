@@ -101,7 +101,7 @@ impl Application for SystemInfo {
                 Action::Down => self.list.next(FIELDS.len(), VISIBLE_ROWS),
                 _ => return EventResult::Ignored,
             },
-            Event::Timer(_) => return EventResult::Ignored,
+            Event::Timer(_) | Event::Alarm => return EventResult::Ignored,
         }
         EventResult::Handled
     }

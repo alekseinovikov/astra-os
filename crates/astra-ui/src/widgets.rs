@@ -232,6 +232,77 @@ pub fn progress_bar(ui: &mut Ui<'_>, area: Rectangle, percent: u8) {
     );
 }
 
+/// Height of [`big_digits`].
+pub const BIG_DIGIT_HEIGHT: u32 = 36;
+const BIG_DIGIT_WIDTH: i32 = 20;
+const BIG_DIGIT_GAP: i32 = 5;
+const SEGMENT: i32 = 4;
+
+/// Horizontal space for one character of [`big_digits`], without the gap.
+fn big_digit_width(c: char) -> i32 {
+    if matches!(c, ':' | '.') {
+        SEGMENT
+    } else {
+        BIG_DIGIT_WIDTH
+    }
+}
+
+/// Width of [`big_digits`] in pixels.
+pub fn big_digits_width(text: &str) -> u32 {
+    let width: i32 = text
+        .chars()
+        .map(|c| big_digit_width(c) + BIG_DIGIT_GAP)
+        .sum();
+    (width - BIG_DIGIT_GAP).max(0) as u32
+}
+
+/// Draws large seven-segment digits. Knows `0` to `9`, `:`, `.` and `-`, and
+/// leaves a gap for everything else.
+pub fn big_digits(ui: &mut Ui<'_>, position: Point, text: &str, color: Rgb565) {
+    const HEIGHT: i32 = BIG_DIGIT_HEIGHT as i32;
+    const MIDDLE: i32 = (HEIGHT - SEGMENT) / 2;
+    const RIGHT: i32 = BIG_DIGIT_WIDTH - SEGMENT;
+    const HALF: i32 = HEIGHT - MIDDLE;
+    // Offset and size of: top, upper right, lower right, bottom, lower left,
+    // upper left, middle.
+    const SEGMENTS: [(i32, i32, i32, i32); 7] = [
+        (0, 0, BIG_DIGIT_WIDTH, SEGMENT),
+        (RIGHT, 0, SEGMENT, HALF),
+        (RIGHT, MIDDLE, SEGMENT, HALF),
+        (0, HEIGHT - SEGMENT, BIG_DIGIT_WIDTH, SEGMENT),
+        (0, MIDDLE, SEGMENT, HALF),
+        (0, 0, SEGMENT, HALF),
+        (0, MIDDLE, BIG_DIGIT_WIDTH, SEGMENT),
+    ];
+    // Bit n switches on segment n.
+    const DIGITS: [u8; 10] = [0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F];
+
+    let mut origin = position;
+    let mut fill = |origin: Point, (x, y, width, height): (i32, i32, i32, i32)| {
+        let size = Size::new(width as u32, height as u32);
+        ui.fill(Rectangle::new(origin + Point::new(x, y), size), color);
+    };
+    for c in text.chars() {
+        match c {
+            ':' => {
+                fill(origin, (0, 10, SEGMENT, SEGMENT));
+                fill(origin, (0, HEIGHT - 10 - SEGMENT, SEGMENT, SEGMENT));
+            }
+            '.' => fill(origin, (0, HEIGHT - SEGMENT, SEGMENT, SEGMENT)),
+            '-' => fill(origin, SEGMENTS[6]),
+            _ => {
+                let bits = c.to_digit(10).map_or(0, |d| DIGITS[d as usize]);
+                for (i, segment) in SEGMENTS.into_iter().enumerate() {
+                    if bits & (1 << i) != 0 {
+                        fill(origin, segment);
+                    }
+                }
+            }
+        }
+        origin.x += big_digit_width(c) + BIG_DIGIT_GAP;
+    }
+}
+
 /// Line height of [`text_area`].
 pub const TEXT_LINE_HEIGHT: u32 = 11;
 /// Space around the text in [`text_area`].

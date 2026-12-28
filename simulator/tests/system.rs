@@ -22,8 +22,9 @@ fn every_application_opens_and_closes() {
     for (downs, id) in [
         (0, "astra.calculator"),
         (1, "astra.notes"),
-        (2, "astra.system-info"),
-        (3, "astra.settings"),
+        (2, "astra.clock"),
+        (3, "astra.system-info"),
+        (4, "astra.settings"),
     ] {
         (0..downs).for_each(|_| machine.tap(KeyCode::Down));
         machine.tap(KeyCode::Enter);
@@ -93,7 +94,7 @@ fn the_launcher_is_idle_and_system_info_updates_once_per_second() {
     assert_eq!(machine.runtime().next_deadline(), None);
     assert!(!machine.advance(Duration::from_secs(20)));
 
-    (0..2).for_each(|_| machine.tap(KeyCode::Down));
+    (0..3).for_each(|_| machine.tap(KeyCode::Down));
     machine.tap(KeyCode::Enter);
     let before = machine.screen().pixels().to_vec();
     assert!(!machine.advance(Duration::from_millis(900)));
@@ -127,14 +128,14 @@ fn missing_hardware_does_not_prevent_boot() {
         ..Config::default()
     };
     let mut machine = Machine::boot(config).unwrap();
-    (0..2).for_each(|_| machine.tap(KeyCode::Down));
+    (0..3).for_each(|_| machine.tap(KeyCode::Down));
     machine.tap(KeyCode::Enter);
     assert_eq!(active(&machine), "astra.system-info");
 }
 
 fn open_settings() -> Machine {
     let mut machine = boot();
-    (0..3).for_each(|_| machine.tap(KeyCode::Down));
+    (0..4).for_each(|_| machine.tap(KeyCode::Down));
     machine.tap(KeyCode::Enter);
     assert_eq!(active(&machine), "astra.settings");
     machine
@@ -147,7 +148,7 @@ fn a_theme_chosen_in_settings_applies_to_every_application() {
     machine.tap(KeyCode::Escape);
     let paper = ThemeId::Paper.theme().colors;
     assert_eq!(machine.screen().pixel(230, 121), Some(paper.background));
-    (0..3).for_each(|_| machine.tap(KeyCode::Up));
+    (0..4).for_each(|_| machine.tap(KeyCode::Up));
     machine.tap(KeyCode::Enter);
     assert_eq!(active(&machine), "astra.calculator");
     assert_eq!(machine.screen().pixel(230, 20), Some(paper.background));
@@ -208,4 +209,112 @@ fn going_home_keeps_the_editor_open() {
     machine.tap(KeyCode::Home);
     machine.tap(KeyCode::Enter);
     assert!(machine.screen().pixels() == editor);
+}
+
+fn open_clock(pages: usize) -> Machine {
+    let mut machine = boot();
+    (0..2).for_each(|_| machine.tap(KeyCode::Down));
+    machine.tap(KeyCode::Enter);
+    assert_eq!(active(&machine), "astra.clock");
+    (0..pages).for_each(|_| machine.tap(KeyCode::Right));
+    machine
+}
+
+/// Starts a countdown of ten seconds.
+fn start_countdown() -> Machine {
+    let mut machine = open_clock(2);
+    machine.type_text("0010");
+    machine.tap(KeyCode::Enter);
+    machine
+}
+
+#[test]
+fn a_countdown_ends_while_another_application_is_open() {
+    for leave in [KeyCode::Home, KeyCode::Escape] {
+        let mut machine = start_countdown();
+        machine.tap(leave);
+        assert_eq!(active(&machine), "astra.launcher");
+        assert_eq!(machine.runtime().apps()[3].state, AppState::Suspended);
+        (0..2).for_each(|_| machine.tap(KeyCode::Up));
+        machine.tap(KeyCode::Enter);
+        machine.advance(Duration::from_millis(9999));
+        assert_eq!(machine.runtime().notification(), None);
+        machine.advance(Duration::from_millis(1));
+        assert_eq!(machine.runtime().notification(), Some("Time is up"));
+        assert_eq!(active(&machine), "astra.calculator", "is not interrupted");
+    }
+}
+
+#[test]
+fn an_unnoticed_countdown_reminds_for_a_minute() {
+    let mut machine = start_countdown();
+    machine.tap(KeyCode::Home);
+    machine.advance(Duration::from_secs(10));
+    let mut reminders = 0;
+    for _ in 0..30 {
+        reminders += usize::from(machine.runtime().notification().is_some());
+        machine.advance(Duration::from_secs(5));
+    }
+    assert_eq!(reminders, 12);
+    assert_eq!(machine.runtime().next_deadline(), None);
+}
+
+#[test]
+fn opening_the_clock_ends_the_reminders() {
+    let mut machine = start_countdown();
+    machine.tap(KeyCode::Left);
+    machine.tap(KeyCode::Home);
+    machine.advance(Duration::from_secs(11));
+    machine.tap(KeyCode::Enter);
+    machine.advance(Duration::from_secs(5));
+    assert_eq!(machine.runtime().notification(), None);
+    assert_eq!(machine.runtime().next_deadline(), None);
+    // Nothing is running any more, so ESC closes the application.
+    machine.tap(KeyCode::Escape);
+    assert_eq!(machine.runtime().apps()[3].state, AppState::Stopped);
+}
+
+#[test]
+fn a_paused_countdown_does_not_ring() {
+    let mut machine = start_countdown();
+    machine.advance(Duration::from_secs(4));
+    machine.tap(KeyCode::Enter);
+    machine.tap(KeyCode::Home);
+    machine.advance(Duration::from_secs(60));
+    assert_eq!(machine.runtime().notification(), None);
+    machine.tap(KeyCode::Enter);
+    machine.tap(KeyCode::Enter);
+    machine.tap(KeyCode::Home);
+    machine.advance(Duration::from_millis(5999));
+    assert_eq!(machine.runtime().notification(), None);
+    machine.advance(Duration::from_millis(1));
+    assert_eq!(machine.runtime().notification(), Some("Time is up"));
+}
+
+#[test]
+fn the_stopwatch_runs_in_the_background_without_waking_the_system() {
+    let run = |leave: bool| {
+        let mut machine = open_clock(1);
+        machine.tap(KeyCode::Enter);
+        if leave {
+            machine.tap(KeyCode::Escape);
+            assert_eq!(machine.runtime().next_deadline(), None);
+        }
+        machine.advance(Duration::from_millis(75_300));
+        if leave {
+            machine.tap(KeyCode::Enter);
+        }
+        machine.screen().pixels().to_vec()
+    };
+    assert!(run(true) == run(false));
+}
+
+#[test]
+fn the_countdown_wakes_the_system_once_per_second() {
+    let mut machine = start_countdown();
+    // Lets the changed duration be saved.
+    machine.advance(Duration::from_millis(2500));
+    assert!(!machine.advance(Duration::from_millis(499)));
+    assert!(machine.advance(Duration::from_millis(1)));
+    assert!(!machine.advance(Duration::from_millis(999)));
 }

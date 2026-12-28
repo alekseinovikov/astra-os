@@ -29,7 +29,7 @@ pub enum AppState {
     Stopped,
     /// In the foreground.
     Active,
-    /// Running, but not in the foreground. Receives no events.
+    /// Running, but not in the foreground. Receives only its alarm.
     Suspended,
 }
 
@@ -79,7 +79,8 @@ pub trait Application {
         Ok(())
     }
 
-    /// Handles an event. Only the active application receives events.
+    /// Handles an event. Only the active application receives
+    /// events, except for [`Event::Alarm`].
     fn on_event(&mut self, event: Event, ctx: &mut AppContext<'_>) -> EventResult;
 
     /// Called when the application leaves the foreground but keeps its state.

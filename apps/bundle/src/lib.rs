@@ -5,6 +5,7 @@
 #![cfg_attr(not(test), no_std)]
 
 use app_calculator::Calculator;
+use app_clock::Clock;
 use app_launcher::Launcher;
 use app_notes::Notes;
 use app_settings::SettingsApp;
@@ -18,13 +19,14 @@ pub struct Bundle {
     launcher: Launcher,
     calculator: Calculator,
     notes: Notes,
+    clock: Clock,
     system_info: SystemInfo,
     settings: SettingsApp,
 }
 
 impl AppRegistry for Bundle {
     fn len(&self) -> usize {
-        5
+        6
     }
 
     fn get(&self, index: usize) -> Option<&dyn Application> {
@@ -32,8 +34,9 @@ impl AppRegistry for Bundle {
             0 => &self.launcher,
             1 => &self.calculator,
             2 => &self.notes,
-            3 => &self.system_info,
-            4 => &self.settings,
+            3 => &self.clock,
+            4 => &self.system_info,
+            5 => &self.settings,
             _ => return None,
         })
     }
@@ -43,8 +46,9 @@ impl AppRegistry for Bundle {
             0 => &mut self.launcher,
             1 => &mut self.calculator,
             2 => &mut self.notes,
-            3 => &mut self.system_info,
-            4 => &mut self.settings,
+            3 => &mut self.clock,
+            4 => &mut self.system_info,
+            5 => &mut self.settings,
             _ => return None,
         })
     }

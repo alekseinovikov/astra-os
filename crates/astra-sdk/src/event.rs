@@ -40,11 +40,15 @@ pub struct InputEvent {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TimerId(pub u8);
 
-/// Something the foreground application may react to.
+/// Something an application may react to. A suspended application receives
+/// nothing but its alarm.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
     /// Keyboard input.
     Input(InputEvent),
     /// A timer set through [`AppContext::set_timer`](crate::AppContext::set_timer) fired.
     Timer(TimerId),
+    /// The alarm set through [`AppContext::set_alarm`](crate::AppContext::set_alarm)
+    /// went off, possibly while the application was suspended.
+    Alarm,
 }

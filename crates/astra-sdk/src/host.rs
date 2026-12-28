@@ -40,6 +40,8 @@ pub struct Requests {
     pub settings: Option<Settings>,
     /// Whether the state of the application has to be saved.
     pub save: bool,
+    /// Change of the alarm: a new time, or `None` to cancel it.
+    pub alarm: Option<Option<Timestamp>>,
     /// Whether a redraw was requested.
     pub redraw: bool,
 }

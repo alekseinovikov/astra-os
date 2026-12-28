@@ -146,6 +146,8 @@ change to keep the cursor visible. `apps/notes` shows all of it, including
 - Return `Handled` when something changed. That triggers the redraw.
 - Draw relative to `ui.area()` and take colours and fonts from `ui.theme()`.
 - Timers stop when the application is suspended. Set them again in `on_resume`.
+  For something that must happen in the background, use the one alarm:
+  `ctx.set_alarm(delay)` sends `Event::Alarm`. `apps/clock` shows how.
 - State is resident in SRAM even while the application is stopped. Keep it small.
 - Text uses Latin-1 fonts for now. `iso_8859_5` fonts from `embedded-graphics`
   render Cyrillic and can be passed to `ui.text` directly.

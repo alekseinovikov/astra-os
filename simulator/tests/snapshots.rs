@@ -90,24 +90,24 @@ fn system_info() {
         cpu: "test-cpu",
         ..Config::default()
     };
-    check("system-info", config, "down down enter wait:3725000");
+    check("system-info", config, "down down down enter wait:3725000");
 }
 
 #[test]
 fn settings() {
-    let steps = "down down down enter down left left";
+    let steps = "down down down down enter down left left";
     check("settings", Config::default(), steps);
 }
 
 #[test]
 fn settings_paper_theme() {
-    let steps = "down down down enter right down down enter down right";
+    let steps = "down down down down enter right down down enter down right";
     check("settings-paper", Config::default(), steps);
 }
 
 #[test]
 fn launcher_amber_theme() {
-    let steps = "down down down enter right right esc";
+    let steps = "down down down down enter right right esc";
     check("launcher-amber", Config::default(), steps);
 }
 
@@ -163,4 +163,56 @@ fn simulated_time_is_deterministic() {
         machine.screen().pixels().to_vec()
     };
     assert!(run() == run());
+}
+
+const CLOCK: &str = "down down enter";
+
+#[test]
+fn clock() {
+    check("clock", Config::default(), CLOCK);
+}
+
+#[test]
+fn clock_without_time() {
+    let config = Config {
+        clock: None,
+        ..Config::default()
+    };
+    check("clock-unset", config, CLOCK);
+}
+
+#[test]
+fn stopwatch() {
+    let steps = format!("{CLOCK} right enter wait:83460");
+    check("clock-stopwatch", Config::default(), &steps);
+}
+
+#[test]
+fn stopwatch_after_an_hour() {
+    let steps = format!("{CLOCK} right enter wait:44525000 enter");
+    check("clock-stopwatch-hours", Config::default(), &steps);
+}
+
+#[test]
+fn timer_setup() {
+    let steps = format!("{CLOCK} right right type:0730");
+    check("clock-timer-setup", Config::default(), &steps);
+}
+
+#[test]
+fn timer_running() {
+    let steps = format!("{CLOCK} right right enter wait:100000");
+    check("clock-timer", Config::default(), &steps);
+}
+
+#[test]
+fn timer_ringing() {
+    let steps = format!("{CLOCK} right right enter wait:300000");
+    check("clock-timer-ringing", Config::default(), &steps);
+}
+
+#[test]
+fn timer_ends_in_the_background() {
+    let steps = format!("{CLOCK} right right enter home wait:300000");
+    check("clock-timer-background", Config::default(), &steps);
 }

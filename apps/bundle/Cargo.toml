@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 app-calculator.workspace = true
+app-clock.workspace = true
 app-launcher.workspace = true
 app-notes.workspace = true
 app-settings.workspace = true

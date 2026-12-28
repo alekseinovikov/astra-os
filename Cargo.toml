@@ -16,6 +16,7 @@ astra-ui = { path = "crates/astra-ui" }
 astra-sdk = { path = "crates/astra-sdk" }
 astra-core = { path = "crates/astra-core" }
 app-launcher = { path = "apps/launcher" }
+app-clock = { path = "apps/clock" }
 app-calculator = { path = "apps/calculator" }
 app-notes = { path = "apps/notes" }
 app-settings = { path = "apps/settings" }

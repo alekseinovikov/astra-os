@@ -81,6 +81,8 @@ pub struct Runtime<R, S> {
     queue: EventQueue<KeyEvent, EVENT_QUEUE_CAPACITY>,
     keyboard: Keyboard,
     timers: Timers,
+    /// One alarm per application, also while it is suspended.
+    alarms: [Option<Timestamp>; MAX_APPS],
     requests: Requests,
     toast: Option<Toast>,
     platform: PlatformInfo,
@@ -123,6 +125,7 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
             queue: EventQueue::new(),
             keyboard: Keyboard::new(None),
             timers: Timers::default(),
+            alarms: [None; MAX_APPS],
             requests: Requests::default(),
             toast: None,
             platform,
@@ -153,7 +156,7 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
     }
 
     /// Processes everything that is due at `now`, in a fixed order: queued
-    /// keys, key repeat, timers, saving, notification expiry.
+    /// keys, key repeat, timers, alarms, saving, notification expiry.
     pub fn tick(&mut self, now: Timestamp) {
         self.now = self.now.max(now);
         let now = self.now;
@@ -177,6 +180,9 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
             // Timers have no default behaviour to fall back to.
             let _ = self.dispatch(Event::Timer(id));
         }
+        while let Some(index) = self.pop_alarm(now) {
+            self.ring(index);
+        }
         while let Some(slot) = self.persistence.due(now) {
             self.save(slot);
         }
@@ -196,6 +202,7 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
         [
             self.keyboard.next_deadline(),
             self.timers.next_deadline(),
+            self.alarms.iter().flatten().min().copied(),
             self.persistence.next_deadline(),
             self.toast.as_ref().map(|t| t.expires),
         ]
@@ -377,6 +384,36 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
         result
     }
 
+    /// Takes the earliest alarm that is due and returns its application.
+    fn pop_alarm(&mut self, now: Timestamp) -> Option<usize> {
+        let (index, _) = self
+            .alarms
+            .iter()
+            .enumerate()
+            .filter_map(|(i, alarm)| Some((i, (*alarm)?)))
+            .filter(|(_, time)| *time <= now)
+            .min_by_key(|(_, time)| *time)?;
+        self.alarms[index] = None;
+        Some(index)
+    }
+
+    fn ring(&mut self, index: usize) {
+        if index == self.active {
+            let _ = self.dispatch(Event::Alarm);
+            return;
+        }
+        // The timers belong to the active application.
+        let timers = core::mem::take(&mut self.timers);
+        self.with_app(index, |app, ctx| {
+            let _ = app.on_event(Event::Alarm, ctx);
+        });
+        self.timers = timers;
+        // A background application must not take over the screen.
+        self.requests.navigation = None;
+        self.requests.settings = None;
+        self.apply_requests();
+    }
+
     fn navigate(&mut self, navigation: Navigation) {
         self.requests.navigation = Some(navigation);
         self.apply_requests();
@@ -459,6 +496,7 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
             .with_app(index, |app, ctx| app.on_start(ctx))
             .unwrap_or(Err(AppError("missing from registry")));
         if result.is_err() {
+            self.alarms[index] = None;
             self.entries[index].state = AppState::Stopped;
         }
         result
@@ -468,6 +506,7 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
         if self.entries[index].state != AppState::Stopped {
             self.entries[index].state = AppState::Stopped;
             self.with_app(index, |app, ctx| app.on_stop(ctx));
+            self.alarms[index] = None;
         }
     }
 
@@ -488,6 +527,9 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
         let result = self.registry.get_mut(index).map(|app| call(app, &mut ctx));
         if core::mem::take(&mut self.requests.save) {
             self.persistence.mark(index, self.now);
+        }
+        if let Some(alarm) = self.requests.alarm.take() {
+            self.alarms[index] = alarm;
         }
         result
     }
