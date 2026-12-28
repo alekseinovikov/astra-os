@@ -45,4 +45,5 @@ dependencies. An application can still put any encoding into its document.
   separate file interface, which arrives with microSD.
 - Writing happens inside `tick`. If flash writes turn out to be noticeable, the
   platform can hand them to a background task behind the `Storage` trait.
-- NVS keys are limited to 15 characters, so its adapter has to shorten names.
+- NVS keys are limited to 15 characters, so its adapter shortens longer names to
+  a prefix and a hash.

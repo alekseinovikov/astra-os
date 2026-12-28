@@ -1,0 +1,63 @@
+[package]
+name = "astra-firmware"
+description = "Astra OS for the ESP32-S3"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Separate from the main workspace: another toolchain and another target.
+[workspace]
+
+[[bin]]
+name = "astra-firmware"
+harness = false
+
+[dependencies]
+app-bundle = { path = "../apps/bundle" }
+astra-core = { path = "../crates/astra-core" }
+astra-hal = { path = "../crates/astra-hal" }
+astra-terminal = { path = "../crates/astra-terminal" }
+astra-ui = { path = "../crates/astra-ui" }
+esp-idf-svc = "0.54.2"
+log = "0.4"
+# esp-idf-sys 0.39.0 does not build with 0.2.192 (esp-rs/esp-idf#673).
+libc = "=0.2.191"
+
+[build-dependencies]
+embuild = "0.33.8"
+
+# Only what is used. The Wi-Fi component also pulls in the ADC, whose start-up
+# code waits forever in QEMU, because QEMU has no ADC.
+[package.metadata.esp-idf-sys]
+esp_idf_components = [
+    "main",
+    "esp_lcd",
+    # Required by esp-idf-svc.
+    "fatfs",
+    "spiffs",
+    "espressif__esp_lcd_qemu_rgb",
+    "nvs_flash",
+    "pthread",
+    "vfs",
+]
+
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "espressif/esp_lcd_qemu_rgb", version = "1.0.2" }
+bindings_header = "bindings.h"
+bindings_module = "qemu_lcd"
+
+[lints.rust]
+missing_docs = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+
+[profile.dev]
+opt-level = "s"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"

@@ -32,9 +32,16 @@ application registration.
 - [ ] Example application in the repository
 - [ ] API review before calling it stable
 
+## v0.4 Physical hardware: started
+
+- [x] Firmware workspace, running in QEMU
+- [x] Saved state in NVS flash, tested in QEMU
+- [ ] Display and keyboard drivers
+- [ ] Backup and recovery of the factory firmware
+- [ ] First run on the device
+
 ## Later
 
-- v0.4 Physical hardware: firmware workspace, display, keyboard, recovery
 - v0.5 Storage and power
 - v0.6 Connectivity
 - v0.7 Hardware expansion: GNSS, LoRa, audio, IMU, infrared

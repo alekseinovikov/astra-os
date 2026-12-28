@@ -3,7 +3,7 @@
 ## Layers
 
 ```text
- simulator            firmware (v0.4)      platform: I/O, clock, drivers
+ simulator            firmware (QEMU)      platform: I/O, clock, drivers
      |                    |
      +------> app-bundle <+                the applications that are built in
                 |      |

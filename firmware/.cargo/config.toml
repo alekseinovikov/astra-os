@@ -1,0 +1,19 @@
+[build]
+target = "xtensa-esp32s3-espidf"
+
+[target.xtensa-esp32s3-espidf]
+linker = "ldproxy"
+# Starts the emulator. Nothing here writes to a real device.
+runner = "./qemu.sh"
+
+[unstable]
+build-std = ["std", "panic_abort"]
+
+[env]
+MCU = "esp32s3"
+ESP_IDF_VERSION = "v5.5.5"
+# Shared in ~/.espressif, about 3 GB.
+ESP_IDF_TOOLS_INSTALL_DIR = "global"
+# Copies the partition table into the generated ESP-IDF project.
+ESP_IDF_GLOB_PARTITIONS_BASE = { value = "", relative = true }
+ESP_IDF_GLOB_PARTITIONS_TABLE = "/partitions.csv"

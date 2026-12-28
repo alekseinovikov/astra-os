@@ -12,11 +12,16 @@ Updated: 2026-12-28
 Launcher, calculator, Notes, System Info and Settings in the simulator, as a window and headless.
 Behaviour is described in [architecture/overview.md](architecture/overview.md).
 
+The same system runs as ESP32-S3 firmware in QEMU, with a virtual panel, keys
+from the serial port and saved state in emulated flash. See
+[emulator](development/emulator.md).
+
 ## Known limitations
 
-- No firmware. Latency, frame rate and memory on the device are unknown.
-- Storage exists in the simulator only. The device needs an NVS or flash
-  implementation of the `Storage` trait (v0.5).
+- The firmware has no drivers for the Cardputer and has never run on a chip.
+  Latency and frame rate on the device are unknown.
+- CI does not build the firmware.
+- Storage in NVS flash was tested in QEMU only.
 - Notes holds 8 notes of 512 bytes. There is no selection, copy or undo.
 - Brightness is simulated by dimming the window. Screenshots ignore it, and the
   real backlight curve is unknown.
@@ -30,8 +35,8 @@ Behaviour is described in [architecture/overview.md](architecture/overview.md).
 
 ## Next task
 
-If the device has arrived: v0.4, the firmware workspace with display and
-keyboard. Back up the factory flash first.
+If the device has arrived: v0.4, drivers for display and keyboard in
+`firmware/`. Back up the factory flash first.
 
 Otherwise: a clock with stopwatch and countdown. It is the first application
 that has to do something while it is suspended, which the current timer rules do

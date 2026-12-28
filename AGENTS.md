@@ -17,6 +17,14 @@ cargo build -p app-bundle --target thumbv7em-none-eabihf   # proves no_std
 UPDATE_SNAPSHOTS=1 cargo test -p simulator --test snapshots
 ```
 
+The firmware has its own toolchain. Run these in `firmware/` after changing it or
+an interface it uses, see [emulator](docs/development/emulator.md):
+
+```sh
+cargo clippy -- -D warnings
+cargo run                                   # QEMU, never a real device
+```
+
 Run formatting, clippy and tests after every meaningful change. Look at changed
 snapshot images before committing them.
 
@@ -29,7 +37,8 @@ snapshot images before committing them.
 | Something applications ask the system for | `crates/astra-sdk`, carried out in `crates/astra-core` |
 | New kind of hardware value or driver contract | `crates/astra-hal` |
 | Simulated hardware | `simulator/src/machine.rs` |
-| Real drivers (v0.4) | `firmware/`, outside this workspace |
+| ESP32-S3 platform and drivers | `firmware/`, a workspace of its own |
+| Input from a serial terminal | `crates/astra-terminal` |
 
 ## Architectural rules
 
