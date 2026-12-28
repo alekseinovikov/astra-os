@@ -21,8 +21,8 @@ pub struct PlatformInfo {
 pub struct Battery {
     /// Charge level, 0 to 100.
     pub percent: u8,
-    /// Whether external power is charging the battery.
-    pub charging: bool,
+    /// Whether external power is charging the battery, if the platform can tell.
+    pub charging: Option<bool>,
 }
 
 /// Local time of day.

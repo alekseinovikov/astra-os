@@ -73,7 +73,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
                 config.battery = optional(&value()?, |v| {
                     Some(Battery {
                         percent: parse_in(v, 0, 100)?,
-                        charging: false,
+                        charging: Some(false),
                     })
                 })
                 .ok_or("--battery must be 0 to 100 or `none`")?;
@@ -95,7 +95,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
 
     if charging {
         match &mut config.battery {
-            Some(battery) => battery.charging = true,
+            Some(battery) => battery.charging = Some(true),
             None => return Err("--charging needs a battery".into()),
         }
     }
@@ -149,7 +149,7 @@ mod tests {
     fn hardware_can_be_configured() {
         let o = options("--battery 9 --charging --clock 07:05 --scale 2").unwrap();
         let battery = o.config.battery.unwrap();
-        assert_eq!((battery.percent, battery.charging), (9, true));
+        assert_eq!((battery.percent, battery.charging), (9, Some(true)));
         assert_eq!(o.config.clock.unwrap().hour, 7);
         assert_eq!(o.scale, 2);
         assert!(options("--battery none").unwrap().config.battery.is_none());

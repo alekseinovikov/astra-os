@@ -87,7 +87,7 @@ pub fn status_bar(
     if let Some(battery) = battery {
         let percent = battery.percent.min(100);
         let color = match percent {
-            _ if battery.charging => colors.accent,
+            _ if battery.charging == Some(true) => colors.accent,
             0..=10 => colors.error,
             11..=20 => colors.warning,
             _ => colors.text,
@@ -606,7 +606,7 @@ mod tests {
         for percent in [0, 9, 10, 99, 100, 255] {
             let battery = Battery {
                 percent,
-                charging: false,
+                charging: Some(false),
             };
             status_bar(
                 &mut ui,

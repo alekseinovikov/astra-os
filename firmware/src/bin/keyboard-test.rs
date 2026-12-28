@@ -16,7 +16,7 @@ fn main() {
 }
 
 fn run() -> Result<(), EspError> {
-    let (_, keyboard) = cardputer::ports()?;
+    let (_, keyboard, _) = cardputer::ports()?;
     let bus = keyboard.open()?;
     log::info!("press every key once");
     cardputer::watch_keyboard(bus, |event| log::info!("{event:?}"));

@@ -46,8 +46,14 @@ const FIELDS: &[(&str, Field)] = &[
         write!(out, "{hours:02}:{:02}:{:02}", minutes % 60, seconds % 60)
     }),
     ("Battery", |v, out| match v.status.battery {
-        Some(b) if b.charging => write!(out, "{}%, charging", b.percent),
-        Some(b) => write!(out, "{}%", b.percent),
+        Some(b) => {
+            let charging = match b.charging {
+                Some(true) => ", charging",
+                Some(false) => "",
+                None => ", charging unknown",
+            };
+            write!(out, "{}%{charging}", b.percent)
+        }
         None => out.write_str("unknown"),
     }),
     ("Free heap", |v, out| match v.status.memory {
@@ -138,7 +144,7 @@ mod tests {
     use super::*;
     use astra_sdk::{
         Timestamp,
-        system::{MemoryInfo, SystemStatus},
+        system::{Battery, MemoryInfo, SystemStatus},
         testing::TestHost,
     };
 
@@ -167,6 +173,24 @@ mod tests {
             value("Free heap", 0, SystemStatus::default()),
             "not reported"
         );
+    }
+
+    #[test]
+    fn battery_says_what_is_known_about_charging() {
+        for (charging, expected) in [
+            (Some(true), "100%, charging"),
+            (Some(false), "100%"),
+            (None, "100%, charging unknown"),
+        ] {
+            let status = SystemStatus {
+                battery: Some(Battery {
+                    percent: 100,
+                    charging,
+                }),
+                ..SystemStatus::default()
+            };
+            assert_eq!(value("Battery", 0, status), expected);
+        }
     }
 
     #[test]

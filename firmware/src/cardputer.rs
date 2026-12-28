@@ -9,9 +9,10 @@ use astra_hal::input::KeyEvent;
 use embedded_hal::i2c::I2c;
 use esp_idf_svc::{
     hal::{
+        adc::ADC1,
         delay::FreeRtos,
         gpio::{
-            AnyIOPin, Gpio8, Gpio9, Gpio33, Gpio34, Gpio35, Gpio36, Gpio37, Gpio38, Output,
+            AnyIOPin, Gpio8, Gpio9, Gpio10, Gpio33, Gpio34, Gpio35, Gpio36, Gpio37, Gpio38, Output,
             PinDriver,
         },
         i2c::{I2C0, I2cConfig, I2cDriver},
@@ -62,13 +63,23 @@ pub struct KeyboardPort {
     clock: Gpio9<'static>,
 }
 
+/// The chip's peripherals for measuring the battery. The code that uses them is
+/// in the program `cardputer`, see there.
+pub struct BatteryPort {
+    /// Converter 1, to which the pin belongs.
+    pub adc: ADC1<'static>,
+    /// Half of the battery voltage.
+    pub pin: Gpio10<'static>,
+}
+
 /// Takes the peripherals. Works once.
-pub fn ports() -> Result<(ScreenPort, KeyboardPort), EspError> {
+pub fn ports() -> Result<(ScreenPort, KeyboardPort, BatteryPort), EspError> {
     let Peripherals {
         pins,
         spi3,
         ledc,
         i2c0,
+        adc1,
         ..
     } = Peripherals::take()?;
     let screen = ScreenPort {
@@ -87,7 +98,11 @@ pub fn ports() -> Result<(ScreenPort, KeyboardPort), EspError> {
         data: pins.gpio8,
         clock: pins.gpio9,
     };
-    Ok((screen, keyboard))
+    let battery = BatteryPort {
+        adc: adc1,
+        pin: pins.gpio10,
+    };
+    Ok((screen, keyboard, battery))
 }
 
 impl ScreenPort {

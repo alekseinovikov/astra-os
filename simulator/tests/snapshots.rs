@@ -42,7 +42,7 @@ fn launcher() {
 fn launcher_with_running_application() {
     let battery = Some(Battery {
         percent: 9,
-        charging: false,
+        charging: Some(false),
     });
     let config = Config {
         battery,
@@ -83,7 +83,7 @@ fn calculator_longest_input() {
 fn system_info() {
     let battery = Some(Battery {
         percent: 100,
-        charging: true,
+        charging: Some(true),
     });
     let config = Config {
         battery,
@@ -91,6 +91,25 @@ fn system_info() {
         ..Config::default()
     };
     check("system-info", config, "down down down enter wait:3725000");
+}
+
+/// The Cardputer cannot tell whether its battery is charging.
+#[test]
+fn system_info_with_unknown_charging() {
+    let battery = Some(Battery {
+        percent: 100,
+        charging: None,
+    });
+    let config = Config {
+        battery,
+        cpu: "test-cpu",
+        ..Config::default()
+    };
+    check(
+        "system-info-charging-unknown",
+        config,
+        "down down down enter",
+    );
 }
 
 #[test]

@@ -35,6 +35,8 @@ fn main() {
         platform,
         || QemuPanel::new().map_err(|e| format!("display: {e}")),
         move || keys.next(),
+        // QEMU has none.
+        || None,
     );
 }
 

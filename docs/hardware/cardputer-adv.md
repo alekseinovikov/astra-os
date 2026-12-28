@@ -10,6 +10,9 @@ Sources:
 - [C] <https://docs.m5stack.com/en/cap/Cap_LoRa-1262>
 - [G] M5GFX 0.3.2, `extras/board_spec/boards/m5cardputer_adv.json`
 - [L] M5Cardputer library, `src/utility/Keyboard/`, commit 3723771
+- [E] Schematic v1.0 of 2025-06-20,
+  <https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1178/Sch_M5CardputerAdv_v1.0_2025_06_20_17_19_58.pdf>
+- [P] M5Unified, `src/utility/Power_Class.inl`, commit 9aac9ff
 - [S] ST7789VW datasheet, Sitronix 1.0,
   <https://www.waveshare.com/w/upload/a/ae/ST7789_Datasheet.pdf>
 - [T] TCA8418 datasheet, TI SCPS215G, <https://www.ti.com/lit/ds/symlink/tca8418.pdf>
@@ -45,6 +48,21 @@ ESP32-S3FN8, dual-core LX7 at 240 MHz, 8 MB flash [D]. No PSRAM [G]. Battery
 - **I2C, GPIO 8/9:** keyboard (TCA8418), IMU (BMI270), codec (ES8311) and, with
   the Cap attached, its PI4IOE5V6408 I/O expander.
 - **GPIO 38:** dimming the backlight also affects the RGB LED supply.
+
+## Battery
+
+- GPIO 10 (ADC1 channel 9) sees half of the battery voltage, from two resistors of
+  100 kΩ with 100 nF [E].
+- M5Stack counts 3.3 V as empty and 4.1 V as full, with a straight line in between
+  [P]. We do the same. A real cell does not behave like this: expect the level to
+  fall slowly at first and quickly at the end. To do better, log the voltage during
+  one full discharge on the device and use that curve.
+- **Whether it is charging cannot be read.** The status outputs of the charger, a
+  TP4057, are not connected [E]. While charging, the voltage and therefore the level
+  are too high.
+- With the power switch off and USB connected, the battery is disconnected and the
+  pin sees the output of the charger [E]. The level means nothing then. Charging needs
+  the switch on [D].
 
 ## Display
 
@@ -172,7 +190,8 @@ then every 30 seconds: free memory and unused stack. Then check that
 - a note is still there after switching the device off and on;
 - keys are not lost while the screen is redrawn, for example when holding an arrow
   key in a long note;
-- brightness looks reasonable at 10, 50 and 100 percent.
+- brightness looks reasonable at 10, 50 and 100 percent;
+- the battery level matches a voltmeter: (voltage - 3.3 V) / 0.8 V.
 
 ## Not found in these sources
 

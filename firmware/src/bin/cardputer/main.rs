@@ -1,7 +1,10 @@
 //! Astra OS for the Cardputer ADV. **Has not run on the device yet.**
 //!
 //! Run `screen-test` and `keyboard-test` first, see
-//! `docs/hardware/cardputer-adv.md`. QEMU stops at the first transfer to the screen.
+//! `docs/hardware/cardputer-adv.md`. QEMU stops before `main`, see
+//! `battery.rs`.
+
+mod battery;
 
 use astra_firmware::cardputer;
 use astra_hal::system::PlatformInfo;
@@ -21,9 +24,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         simulated: false,
         version: env!("CARGO_PKG_VERSION"),
     };
-    let (screen, keyboard) = cardputer::ports()?;
+    let (screen, keyboard, battery) = cardputer::ports()?;
     // Without a keyboard the system still starts and shows that it works.
     let keys = cardputer::keyboard_thread(keyboard)?;
-    astra_firmware::start(platform, || screen.open(), keys);
+    astra_firmware::start(platform, || screen.open(), keys, battery::open(battery));
     Ok(())
 }

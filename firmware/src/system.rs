@@ -12,7 +12,7 @@ use astra_core::{Compositor, Runtime};
 use astra_hal::{
     display::Display,
     input::KeyEvent,
-    system::{MemoryInfo, PlatformInfo, SystemStatus},
+    system::{Battery, MemoryInfo, PlatformInfo, SystemStatus},
     time::Timestamp,
 };
 use esp_idf_svc::sys;
@@ -40,17 +40,18 @@ static COMPOSITOR: Mutex<Compositor> = Mutex::new(Compositor::new());
 /// Runs the system. Returns only if something fails, after logging it.
 ///
 /// `display` is called once, on the thread of the system. `next_key` is called
-/// until it returns `None` and must not block.
+/// until it returns `None`, and `battery` once a second. Neither may block.
 pub fn start<D: Display<Error: core::fmt::Debug>>(
     platform: PlatformInfo,
     display: impl FnOnce() -> Result<D, String> + Send + 'static,
     next_key: impl FnMut() -> Option<KeyEvent> + Send + 'static,
+    battery: impl FnMut() -> Option<Battery> + Send + 'static,
 ) {
     let start = Instant::now();
     let result =
         on_thread("boot", BOOT_STACK, move || boot(platform).map(Box::new)).and_then(|runtime| {
             on_thread("astra", STACK, move || {
-                run(runtime, display()?, next_key, start)
+                run(runtime, display()?, next_key, battery, start)
             })
         });
     if let Err(error) = result {
@@ -94,6 +95,7 @@ fn run<D: Display<Error: core::fmt::Debug>>(
     mut runtime: Box<System>,
     mut display: D,
     mut next_key: impl FnMut() -> Option<KeyEvent>,
+    mut battery: impl FnMut() -> Option<Battery>,
     start: Instant,
 ) -> Result<(), String> {
     let now = || Timestamp::from_millis(start.elapsed().as_millis() as u64);
@@ -110,9 +112,8 @@ fn run<D: Display<Error: core::fmt::Debug>>(
         if Instant::now() >= next_status {
             next_status = Instant::now() + STATUS_INTERVAL;
             runtime.set_status(SystemStatus {
-                // Neither is read yet: the battery needs the ADC, and nothing
-                // sets the clock.
-                battery: None,
+                battery: battery(),
+                // Nothing sets the clock yet.
                 clock: None,
                 memory: Some(memory()),
             });

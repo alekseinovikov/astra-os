@@ -31,7 +31,7 @@ impl Default for Config {
         Self {
             battery: Some(Battery {
                 percent: 87,
-                charging: false,
+                charging: Some(false),
             }),
             clock: Some(TimeOfDay {
                 hour: 14,

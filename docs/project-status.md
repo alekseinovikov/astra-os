@@ -26,8 +26,10 @@ simulated chips, but **it has not run on the device**. `screen-test` and
 
 ## Known limitations
 
-- The firmware has never run on a chip. On the Cardputer it does not read the
-  battery yet and shows it as unknown.
+- The firmware has never run on a chip. `cardputer` does not even start in QEMU,
+  because QEMU has no ADC for the battery.
+- The battery level is a rough estimate from the voltage. The Cardputer cannot
+  tell whether it is charging, and the level is too high while it does.
   Latency and frame rate on the device are unknown.
 - CI builds the firmware but does not start it, not even in QEMU.
 - CI tests on Linux only. The simulator is meant to work on macOS and Windows

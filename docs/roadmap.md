@@ -42,7 +42,7 @@ application registration.
 - [x] Keyboard driver, tested with a simulated chip only
 - [x] Display driver, tested with a simulated chip only
 - [x] Firmware for the Cardputer with both drivers, not run on the device
-- [ ] Battery level
+- [x] Battery level, calculation tested, not measured on the device
 - [ ] Backup and recovery of the factory firmware
 - [ ] First run on the device
 

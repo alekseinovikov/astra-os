@@ -5,11 +5,13 @@
 //! hardware facts are in `docs/hardware/cardputer-adv.md`.
 #![no_std]
 
+mod battery;
 mod keyboard;
 mod layout;
 mod screen;
 mod tca8418;
 
+pub use battery::BatteryGauge;
 pub use keyboard::Keyboard;
 /// A picture that shows wrong offsets, orientation and colours.
 pub use mipidsi::TestImage;

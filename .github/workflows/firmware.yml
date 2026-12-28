@@ -50,5 +50,11 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked -- -D warnings
       - run: cargo build --locked
+      # See the end of firmware/Cargo.toml. The program would hang in QEMU.
+      - name: The QEMU program must not contain the ADC driver
+        run: |
+          cd target/xtensa-esp32s3-espidf/debug
+          grep -aq adc_hw_calibration cardputer
+          ! grep -aq adc_hw_calibration astra-firmware
       - name: Remove downloaded archives from the cache
         run: rm -rf ~/.espressif/dist
