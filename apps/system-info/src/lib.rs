@@ -137,7 +137,7 @@ impl Application for SystemInfo {
 mod tests {
     use super::*;
     use astra_sdk::{
-        Timestamp,
+        Settings, Timestamp,
         system::{MemoryInfo, PlatformInfo, SystemStatus},
     };
 
@@ -152,6 +152,7 @@ mod tests {
             now: Timestamp::from_millis(now),
             status: &status,
             platform: &platform,
+            settings: Settings::default(),
             apps: &[],
         };
         let (_, field) = FIELDS.iter().find(|f| f.0 == label).unwrap();

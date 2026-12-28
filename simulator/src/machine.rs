@@ -10,9 +10,8 @@ use astra_hal::{
     system::{Battery, PlatformInfo, SystemStatus, TimeOfDay},
     time::Timestamp,
 };
-use astra_ui::{
-    embedded_graphics::pixelcolor::Rgb565, framebuffer::FrameBuffer, theme::ASTRA_DARK,
-};
+use astra_sdk::Settings;
+use astra_ui::{embedded_graphics::pixelcolor::Rgb565, framebuffer::FrameBuffer};
 
 /// Initial state of the simulated hardware.
 #[derive(Clone, Copy, Debug)]
@@ -44,13 +43,21 @@ impl Default for Config {
 
 /// An in-memory panel that receives only the rows the system sends.
 #[derive(Default)]
-struct Screen(FrameBuffer);
+struct Screen {
+    frame: FrameBuffer,
+    brightness: u8,
+}
 
 impl Display for Screen {
     type Error = Infallible;
 
     fn write_rows(&mut self, first_row: usize, pixels: &[Rgb565]) -> Result<(), Infallible> {
-        self.0.write_rows(first_row, pixels);
+        self.frame.write_rows(first_row, pixels);
+        Ok(())
+    }
+
+    fn set_brightness(&mut self, percent: u8) -> Result<(), Infallible> {
+        self.brightness = percent;
         Ok(())
     }
 }
@@ -74,7 +81,7 @@ impl Machine {
             version: env!("CARGO_PKG_VERSION"),
         };
         let now = Timestamp::BOOT;
-        let runtime = Runtime::boot(Bundle::default(), platform, &ASTRA_DARK, now)?;
+        let runtime = Runtime::boot(Bundle::default(), platform, Settings::default(), now)?;
         let mut machine = Self {
             runtime,
             compositor: Compositor::new(),
@@ -88,7 +95,13 @@ impl Machine {
 
     /// What the panel shows.
     pub fn screen(&self) -> &FrameBuffer {
-        &self.screen.0
+        &self.screen.frame
+    }
+
+    /// Simulated backlight in percent. It does not change the pixels of
+    /// [`screen`](Self::screen), like a real backlight.
+    pub fn brightness(&self) -> u8 {
+        self.screen.brightness
     }
 
     /// The running system.

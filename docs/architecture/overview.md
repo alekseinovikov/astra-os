@@ -66,6 +66,12 @@ closed.
 - Requests made in a callback are carried out after it returns. At most four
   transitions can follow one event, which stops launch loops.
 
+## Settings
+
+`Settings` holds the theme, brightness and key repeat. Applications read it from
+the `SystemView` and replace it with `AppContext::change_settings`; the runtime
+applies it after the callback. See [ADR 5](../adr/0005-system-settings.md).
+
 ## Rendering
 
 The runtime draws the status bar, the application's content area, the action bar
@@ -86,8 +92,8 @@ Sizes on a 64-bit host; the 32-bit target is slightly smaller.
 |---|---|
 | Framebuffer | 64,800 |
 | Row hashes | 1,080 |
-| Runtime, including the state of all applications | 3,016 |
-| of which application state | 264 |
+| Runtime, including the state of all applications | 3,040 |
+| of which application state | 280 |
 
 The portable system does not use the heap. The budget for the device cannot be
 settled before v0.4: the ESP32-S3 has 512 KB of SRAM, but ESP-IDF, Wi-Fi, task

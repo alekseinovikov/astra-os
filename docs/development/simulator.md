@@ -9,6 +9,8 @@ runner only feed it keys and time.
 - **The panel is separate from the framebuffer.** It receives only the rows that
   the compositor sends, so an error in change detection becomes visible in
   screenshots and tests.
+- **The backlight is simulated** by dimming the window. The pixels returned by
+  `Machine::screen`, and so screenshots, do not change.
 - **Hardware is configured** with `--battery`, `--charging` and `--clock`.
   Passing `none` simulates missing hardware.
 

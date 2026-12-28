@@ -1,15 +1,8 @@
-use core::time::Duration;
-
 use astra_hal::{
     input::{KeyCode, KeyEvent, KeyPhase, Modifiers},
     time::Timestamp,
 };
-use astra_sdk::Action;
-
-/// How long a key is held before it starts repeating.
-const REPEAT_DELAY: Duration = Duration::from_millis(400);
-/// Time between repeats.
-const REPEAT_INTERVAL: Duration = Duration::from_millis(60);
+use astra_sdk::{Action, RepeatSpeed};
 
 /// What a key press means to the system.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,12 +56,26 @@ struct Held {
 
 /// Turns raw key transitions into semantic actions and generates repeats for
 /// the most recently pressed key.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct Keyboard {
+    /// `None` turns repeating off.
+    speed: Option<RepeatSpeed>,
     held: Option<Held>,
 }
 
 impl Keyboard {
+    pub const fn new(speed: Option<RepeatSpeed>) -> Self {
+        Self { speed, held: None }
+    }
+
+    /// Changes the speed. A held key continues at the new one.
+    pub fn set_speed(&mut self, speed: Option<RepeatSpeed>) {
+        self.speed = speed;
+        if speed.is_none() {
+            self.held = None;
+        }
+    }
+
     pub fn handle(&mut self, event: KeyEvent, now: Timestamp) -> Option<Intent> {
         if event.phase == KeyPhase::Released {
             if self.held.is_some_and(|h| h.code == event.code) {
@@ -77,11 +84,11 @@ impl Keyboard {
             return None;
         }
         let intent = interpret(event.code, event.modifiers);
-        self.held = match intent {
-            Some(Intent::Action(action)) if repeats(action) => Some(Held {
+        self.held = match (intent, self.speed) {
+            (Some(Intent::Action(action)), Some(speed)) if repeats(action) => Some(Held {
                 code: event.code,
                 action,
-                next: now + REPEAT_DELAY,
+                next: now + speed.delay(),
             }),
             _ => None,
         };
@@ -90,8 +97,9 @@ impl Keyboard {
 
     /// Returns at most one repeat per call. Late calls do not cause a burst.
     pub fn poll_repeat(&mut self, now: Timestamp) -> Option<Action> {
+        let speed = self.speed?;
         let held = self.held.as_mut().filter(|h| h.next <= now)?;
-        held.next = now + REPEAT_INTERVAL;
+        held.next = now + speed.interval();
         Some(held.action)
     }
 
@@ -123,7 +131,7 @@ mod tests {
 
     #[test]
     fn holding_a_key_repeats_without_bursts() {
-        let mut kb = Keyboard::default();
+        let mut kb = Keyboard::new(Some(RepeatSpeed::Normal));
         let intent = kb.handle(key(KeyCode::Down, KeyPhase::Pressed), at(0));
         assert_eq!(intent, Some(Intent::Action(Action::Down)));
         assert_eq!(kb.poll_repeat(at(399)), None);
@@ -136,8 +144,19 @@ mod tests {
     }
 
     #[test]
+    fn repeating_can_be_turned_off_while_a_key_is_held() {
+        let mut kb = Keyboard::new(Some(RepeatSpeed::Fast));
+        kb.handle(key(KeyCode::Down, KeyPhase::Pressed), at(0));
+        assert_eq!(kb.poll_repeat(at(250)), Some(Action::Down));
+        kb.set_speed(None);
+        assert_eq!(kb.poll_repeat(at(900)), None);
+        kb.handle(key(KeyCode::Down, KeyPhase::Pressed), at(1000));
+        assert_eq!(kb.next_deadline(), None);
+    }
+
+    #[test]
     fn releasing_another_key_keeps_the_repeat() {
-        let mut kb = Keyboard::default();
+        let mut kb = Keyboard::new(Some(RepeatSpeed::Normal));
         kb.handle(key(KeyCode::Up, KeyPhase::Pressed), at(0));
         kb.handle(key(KeyCode::Down, KeyPhase::Pressed), at(10));
         kb.handle(key(KeyCode::Up, KeyPhase::Released), at(20));
@@ -147,7 +166,7 @@ mod tests {
     #[test]
     fn confirm_and_back_never_repeat() {
         for code in [KeyCode::Enter, KeyCode::Escape, KeyCode::Home] {
-            let mut kb = Keyboard::default();
+            let mut kb = Keyboard::new(Some(RepeatSpeed::Normal));
             kb.handle(key(code, KeyPhase::Pressed), at(0));
             assert_eq!(kb.next_deadline(), None);
         }

@@ -96,6 +96,9 @@ mod tests {
             self.writes.push((first_row, pixels.len() / WIDTH));
             Ok(())
         }
+        fn set_brightness(&mut self, _: u8) -> Result<(), ()> {
+            Ok(())
+        }
     }
 
     fn paint(compositor: &mut Compositor, y: i32, rows: u32) {

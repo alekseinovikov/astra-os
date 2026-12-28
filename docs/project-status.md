@@ -3,18 +3,21 @@
 Updated: 2026-12-28
 
 - **Last completed milestone:** v0.1, desktop simulator
-- **Current milestone:** none started; v0.2 is next
+- **Current milestone:** v0.2, UI framework. Settings, themes, toggle, selector and
+  progress bar are done; text input, dialog and focus handling are open.
 - **Hardware validation:** none. The device has not arrived.
 
 ## Works
 
-Launcher, calculator and System Info in the simulator, as a window and headless.
+Launcher, calculator, System Info and Settings in the simulator, as a window and headless.
 Behaviour is described in [architecture/overview.md](architecture/overview.md).
 
 ## Known limitations
 
 - No firmware. Latency, frame rate and memory on the device are unknown.
-- No settings and no persistent storage. The only theme is the dark one.
+- No persistent storage: settings return to their defaults on restart.
+- Brightness is simulated by dimming the window. Screenshots ignore it, and the
+  real backlight curve is unknown.
 - Interface text is Latin-1. Cyrillic fonts render, but the theme does not use
   them.
 - The font draws `×` almost like the letter `x`.
@@ -25,6 +28,6 @@ Behaviour is described in [architecture/overview.md](architecture/overview.md).
 
 ## Next task
 
-Start v0.2 with a Settings application that switches themes. It needs toggles, a
-value selector and a way for an application to change a system setting, and so
-drives the design of all three.
+Add a text input widget with a cursor, and a dialog. Let a small Notes or timer
+application, or a reset confirmation in Settings, be their first user, so that
+the design follows a real need.

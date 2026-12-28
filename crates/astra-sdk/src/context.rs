@@ -6,7 +6,7 @@ use astra_hal::{
 };
 
 use crate::{
-    AppEntry, AppId, TimerId,
+    AppEntry, AppId, Settings, TimerId,
     host::{Navigation, Requests, Timers},
 };
 
@@ -19,6 +19,8 @@ pub struct SystemView<'a> {
     pub status: &'a SystemStatus,
     /// Platform description.
     pub platform: &'a PlatformInfo,
+    /// Settings in effect.
+    pub settings: Settings,
     /// All registered applications. The first one is the home application.
     pub apps: &'a [AppEntry],
 }
@@ -72,6 +74,12 @@ impl<'a> AppContext<'a> {
     /// bytes is cut.
     pub fn notify(&mut self, message: impl fmt::Display) {
         self.requests.set_notification(message);
+    }
+
+    /// Replaces the system settings. They take effect after the callback and
+    /// can be read from [`SystemView::settings`] from then on.
+    pub fn change_settings(&mut self, settings: Settings) {
+        self.requests.settings = Some(settings);
     }
 
     /// Redraws the screen even if the event is reported as ignored.

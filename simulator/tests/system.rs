@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use astra_hal::input::{KeyCode, KeyPhase, Modifiers};
-use astra_sdk::AppState;
+use astra_sdk::{AppState, theme::ThemeId};
 use simulator::{Config, Machine};
 
 fn boot() -> Machine {
@@ -19,7 +19,11 @@ fn active(machine: &Machine) -> &'static str {
 fn every_application_opens_and_closes() {
     let mut machine = boot();
     let home = machine.screen().pixels().to_vec();
-    for (downs, id) in [(0, "astra.calculator"), (1, "astra.system-info")] {
+    for (downs, id) in [
+        (0, "astra.calculator"),
+        (1, "astra.system-info"),
+        (2, "astra.settings"),
+    ] {
         (0..downs).for_each(|_| machine.tap(KeyCode::Down));
         machine.tap(KeyCode::Enter);
         assert_eq!(active(&machine), id);
@@ -41,7 +45,7 @@ fn launcher_selection_stops_at_the_ends_and_survives_launches() {
     (0..20).for_each(|_| machine.tap(KeyCode::Down));
     for _ in 0..2 {
         machine.tap(KeyCode::Enter);
-        assert_eq!(active(&machine), "astra.system-info");
+        assert_eq!(active(&machine), "astra.settings");
         machine.tap(KeyCode::Escape);
     }
 }
@@ -123,4 +127,45 @@ fn missing_hardware_does_not_prevent_boot() {
     machine.tap(KeyCode::Down);
     machine.tap(KeyCode::Enter);
     assert_eq!(active(&machine), "astra.system-info");
+}
+
+fn open_settings() -> Machine {
+    let mut machine = boot();
+    (0..3).for_each(|_| machine.tap(KeyCode::Down));
+    machine.tap(KeyCode::Enter);
+    assert_eq!(active(&machine), "astra.settings");
+    machine
+}
+
+#[test]
+fn a_theme_chosen_in_settings_applies_to_every_application() {
+    let mut machine = open_settings();
+    machine.tap(KeyCode::Right);
+    machine.tap(KeyCode::Escape);
+    let paper = ThemeId::Paper.theme().colors;
+    assert_eq!(machine.screen().pixel(230, 120), Some(paper.background));
+    (0..3).for_each(|_| machine.tap(KeyCode::Up));
+    machine.tap(KeyCode::Enter);
+    assert_eq!(active(&machine), "astra.calculator");
+    assert_eq!(machine.screen().pixel(230, 20), Some(paper.background));
+}
+
+#[test]
+fn brightness_reaches_the_display_and_stays_visible() {
+    let mut machine = open_settings();
+    assert_eq!(machine.brightness(), 80);
+    machine.tap(KeyCode::Down);
+    machine.tap(KeyCode::Right);
+    assert_eq!(machine.brightness(), 90);
+    (0..30).for_each(|_| machine.tap(KeyCode::Left));
+    assert_eq!(machine.brightness(), 10);
+}
+
+#[test]
+fn key_repeat_can_be_turned_off() {
+    let mut machine = open_settings();
+    (0..2).for_each(|_| machine.tap(KeyCode::Down));
+    machine.tap(KeyCode::Enter);
+    machine.key(KeyCode::Up, Modifiers::default(), KeyPhase::Pressed);
+    assert_eq!(machine.runtime().next_deadline(), None);
 }

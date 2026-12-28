@@ -107,6 +107,7 @@ snapshot for the main screen.
 
 ## Rules of thumb
 
+- Check the main screen in all themes. Never use a fixed colour.
 - Return `Handled` when something changed. That triggers the redraw.
 - Draw relative to `ui.area()` and take colours and fonts from `ui.theme()`.
 - Timers stop when the application is suspended. Set them again in `on_resume`.

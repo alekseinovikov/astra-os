@@ -15,14 +15,14 @@ This file tracks what is done.
 Done early, from later milestones: notifications, timers, scrolling lists,
 application registration.
 
-## v0.2 UI framework: next
+## v0.2 UI framework: in progress
 
 - [ ] Text input with cursor movement
-- [ ] Toggle, value selector and progress bar
+- [x] Toggle, value selector and progress bar
 - [ ] Dialog
 - [ ] Focus handling between widgets
-- [ ] Second theme and switching at runtime
-- [ ] Settings application, in memory at first, as the first user of all this
+- [x] More themes (Paper, Amber) and switching at runtime
+- [x] Settings application: theme, brightness, key repeat; in memory only
 
 ## Later
 

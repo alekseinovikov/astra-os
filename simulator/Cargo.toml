@@ -14,10 +14,8 @@ workspace = true
 app-bundle.workspace = true
 astra-core.workspace = true
 astra-hal.workspace = true
+astra-sdk.workspace = true
 astra-ui.workspace = true
 chrono.workspace = true
 minifb.workspace = true
 png.workspace = true
-
-[dev-dependencies]
-astra-sdk.workspace = true

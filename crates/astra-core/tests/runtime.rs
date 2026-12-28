@@ -1,7 +1,7 @@
 //! Lifecycle, navigation, input and timer behaviour of the runtime.
 #![allow(clippy::unwrap_used)]
 
-use std::{cell::RefCell, convert::Infallible, rc::Rc, time::Duration};
+use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use astra_core::{AppRegistry, BootError, Compositor, EVENT_QUEUE_CAPACITY, Runtime};
 use astra_hal::{
@@ -12,9 +12,9 @@ use astra_hal::{
 };
 use astra_sdk::{
     Action, AppContext, AppError, AppId, AppMetadata, AppState, Application, Event, EventResult,
-    Icon, SystemView, TimerId, Ui,
+    Icon, Settings, SystemView, TimerId, Ui,
 };
-use astra_ui::{embedded_graphics::pixelcolor::Rgb565, theme::ASTRA_DARK};
+use astra_ui::{embedded_graphics::pixelcolor::Rgb565, theme::ThemeId};
 
 static ICON: Icon = Icon([0; 16]);
 
@@ -72,6 +72,13 @@ impl Application for Probe {
             Action::Text('?') => ctx.launch(AppId("missing")),
             Action::Text('q') => ctx.close(),
             Action::Text('h') => ctx.go_home(),
+            Action::Text('d') => {
+                let mut settings = ctx.view().settings;
+                settings.theme = ThemeId::Paper;
+                settings.brightness = settings.brightness.darker();
+                settings.key_repeat = false;
+                ctx.change_settings(settings);
+            }
             Action::Text('n') => ctx.notify("hello"),
             Action::Text('t') => ctx
                 .set_interval(TimerId(1), Duration::from_millis(100))
@@ -115,12 +122,21 @@ impl AppRegistry for Probes {
 #[derive(Default)]
 struct CountingDisplay {
     rows: usize,
+    brightness: Vec<u8>,
+    fail_brightness: bool,
 }
 
 impl Display for CountingDisplay {
-    type Error = Infallible;
-    fn write_rows(&mut self, _: usize, pixels: &[Rgb565]) -> Result<(), Infallible> {
+    type Error = &'static str;
+    fn write_rows(&mut self, _: usize, pixels: &[Rgb565]) -> Result<(), &'static str> {
         self.rows += pixels.len() / 240;
+        Ok(())
+    }
+    fn set_brightness(&mut self, percent: u8) -> Result<(), &'static str> {
+        if self.fail_brightness {
+            return Err("bus error");
+        }
+        self.brightness.push(percent);
         Ok(())
     }
 }
@@ -149,7 +165,12 @@ fn boot_with(configure: impl FnOnce(&mut Vec<Probe>)) -> Result<Rig, BootError> 
         })
         .into();
     configure(&mut probes);
-    let runtime = Runtime::boot(Probes(probes), PLATFORM, &ASTRA_DARK, Timestamp::BOOT)?;
+    let runtime = Runtime::boot(
+        Probes(probes),
+        PLATFORM,
+        Settings::default(),
+        Timestamp::BOOT,
+    )?;
     Ok(Rig { runtime, log })
 }
 
@@ -399,4 +420,40 @@ fn draws_only_when_something_changed() {
     assert!(drawn && rows <= 13, "only the status bar changes: {rows}");
     rig.runtime.set_status(status);
     assert_eq!(render(&mut rig), (false, 0));
+}
+
+#[test]
+fn settings_take_effect_everywhere() {
+    let mut rig = boot();
+    let mut compositor = Compositor::new();
+    let mut display = CountingDisplay::default();
+    rig.runtime.render(&mut compositor, &mut display).unwrap();
+    rig.type_text("d");
+    rig.runtime.render(&mut compositor, &mut display).unwrap();
+    rig.type_text("x");
+    rig.runtime.render(&mut compositor, &mut display).unwrap();
+
+    assert_eq!(rig.runtime.settings().theme, ThemeId::Paper);
+    let background = ThemeId::Paper.theme().colors.background;
+    assert_eq!(compositor.frame().pixel(120, 60), Some(background));
+    assert_eq!(display.brightness, [80, 70], "sent only when it changes");
+    rig.post(KeyCode::Down, KeyPhase::Pressed);
+    rig.tick(1);
+    assert_eq!(rig.runtime.next_deadline(), None, "repeat is off");
+}
+
+#[test]
+fn a_failed_brightness_change_is_retried() {
+    let mut rig = boot();
+    let mut compositor = Compositor::new();
+    let mut display = CountingDisplay {
+        fail_brightness: true,
+        ..CountingDisplay::default()
+    };
+    let result = rig.runtime.render(&mut compositor, &mut display);
+    assert_eq!(result, Err("bus error"));
+    display.fail_brightness = false;
+    let result = rig.runtime.render(&mut compositor, &mut display);
+    assert_eq!(result, Ok(true));
+    assert_eq!(display.brightness, [80]);
 }

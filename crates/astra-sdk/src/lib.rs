@@ -11,10 +11,12 @@ mod app;
 mod context;
 mod event;
 pub mod host;
+mod settings;
 
 pub use app::{AppEntry, AppError, AppId, AppMetadata, AppState, Application, EventResult};
 pub use context::{AppContext, SystemView, TimerError};
 pub use event::{Action, Event, InputEvent, TimerId};
+pub use settings::{Brightness, RepeatSpeed, Settings};
 
 pub use astra_hal::{display, system, time::Timestamp};
 pub use astra_ui::{Ui, embedded_graphics, icon::Icon, theme, widgets};

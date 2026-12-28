@@ -17,6 +17,7 @@ astra-sdk = { path = "crates/astra-sdk" }
 astra-core = { path = "crates/astra-core" }
 app-launcher = { path = "apps/launcher" }
 app-calculator = { path = "apps/calculator" }
+app-settings = { path = "apps/settings" }
 app-system-info = { path = "apps/system-info" }
 app-bundle = { path = "apps/bundle" }
 

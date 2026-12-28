@@ -8,16 +8,18 @@ SDK, and everything runs in a desktop simulator first.
 | | |
 |---|---|
 | ![Launcher](docs/screenshots/launcher.png) | ![Calculator](docs/screenshots/calculator.png) |
-| ![System Info](docs/screenshots/system-info.png) | ![Calculator error](docs/screenshots/calculator-error.png) |
+| ![System Info](docs/screenshots/system-info.png) | ![Settings](docs/screenshots/settings.png) |
+| ![Paper theme](docs/screenshots/settings-paper.png) | ![Amber theme](docs/screenshots/launcher-amber.png) |
 
 ## Status
 
-**v0.1, simulator only.** There is no firmware yet, and nothing has been tested
+**v0.1 complete, v0.2 in progress, simulator only.** There is no firmware yet, and nothing has been tested
 on a physical device. See [project status](docs/project-status.md) and the
 [roadmap](docs/roadmap.md).
 
-Working today: launcher, calculator, System Info, application lifecycle, timers,
-key repeat, notifications, scripted headless runs, screenshot tests.
+Working today: launcher, calculator, System Info, Settings with three themes,
+application lifecycle, timers, key repeat, notifications, scripted headless runs,
+screenshot tests.
 
 ## Quick start
 

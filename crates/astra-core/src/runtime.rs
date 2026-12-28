@@ -7,11 +7,11 @@ use astra_hal::{
     time::Timestamp,
 };
 use astra_sdk::{
-    Action, AppContext, AppEntry, AppError, AppId, AppState, Application, Event, EventResult,
-    InputEvent, SystemView,
+    Action, AppContext, AppEntry, AppError, AppId, AppState, Application, Brightness, Event,
+    EventResult, InputEvent, RepeatSpeed, Settings, SystemView,
     host::{NOTIFICATION_CAPACITY, Navigation, Requests, Timers},
 };
-use astra_ui::{Ui, theme::Theme, widgets};
+use astra_ui::{Ui, widgets};
 use heapless::{String, Vec};
 
 use crate::{
@@ -59,6 +59,10 @@ pub enum BootError {
     Home(AppError),
 }
 
+fn repeat_speed(settings: &Settings) -> Option<RepeatSpeed> {
+    settings.key_repeat.then_some(settings.repeat_speed)
+}
+
 struct Toast {
     message: String<NOTIFICATION_CAPACITY>,
     expires: Timestamp,
@@ -76,7 +80,9 @@ pub struct Runtime<R> {
     toast: Option<Toast>,
     platform: PlatformInfo,
     status: SystemStatus,
-    theme: &'static Theme,
+    settings: Settings,
+    /// Brightness the display last accepted.
+    sent_brightness: Option<Brightness>,
     now: Timestamp,
     redraw: bool,
 }
@@ -86,7 +92,7 @@ impl<R: AppRegistry> Runtime<R> {
     pub fn boot(
         registry: R,
         platform: PlatformInfo,
-        theme: &'static Theme,
+        settings: Settings,
         now: Timestamp,
     ) -> Result<Self, BootError> {
         let mut entries = Vec::<AppEntry, MAX_APPS>::new();
@@ -108,13 +114,14 @@ impl<R: AppRegistry> Runtime<R> {
             entries,
             active: HOME,
             queue: EventQueue::new(),
-            keyboard: Keyboard::default(),
+            keyboard: Keyboard::new(repeat_speed(&settings)),
             timers: Timers::default(),
             requests: Requests::default(),
             toast: None,
             platform,
             status: SystemStatus::default(),
-            theme,
+            settings,
+            sent_brightness: None,
             now,
             redraw: true,
         };
@@ -196,7 +203,13 @@ impl<R: AppRegistry> Runtime<R> {
         if !self.redraw {
             return Ok(false);
         }
-        self.draw(&mut Ui::new(compositor.frame_mut(), self.theme));
+        let brightness = self.settings.brightness;
+        if self.sent_brightness != Some(brightness) {
+            display.set_brightness(brightness.percent())?;
+            self.sent_brightness = Some(brightness);
+        }
+        let theme = self.settings.theme.theme();
+        self.draw(&mut Ui::new(compositor.frame_mut(), theme));
         compositor.present(display)?;
         self.redraw = false;
         Ok(true)
@@ -222,6 +235,11 @@ impl<R: AppRegistry> Runtime<R> {
         &self.entries
     }
 
+    /// Settings in effect. The platform can store them when they change.
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
     /// The notification currently shown.
     pub fn notification(&self) -> Option<&str> {
         self.toast.as_ref().map(|t| t.message.as_str())
@@ -232,13 +250,14 @@ impl<R: AppRegistry> Runtime<R> {
             now: self.now,
             status: &self.status,
             platform: &self.platform,
+            settings: self.settings,
             apps: &self.entries,
         }
     }
 
     fn draw(&self, ui: &mut Ui<'_>) {
         let [status, content, action] = widgets::screen_layout(ui.area());
-        ui.fill(content, self.theme.colors.background);
+        ui.fill(content, ui.theme().colors.background);
 
         let title = if self.active == HOME {
             "ASTRA"
@@ -289,6 +308,13 @@ impl<R: AppRegistry> Runtime<R> {
         }
         if self.requests.navigation.take().is_some() {
             self.requests.set_notification("Navigation loop stopped");
+        }
+        if let Some(settings) = self.requests.settings.take()
+            && settings != self.settings
+        {
+            self.settings = settings;
+            self.keyboard.set_speed(repeat_speed(&settings));
+            self.redraw = true;
         }
         if let Some(message) = self.requests.notification.take() {
             let expires = self.now + NOTIFICATION_DURATION;
@@ -369,6 +395,7 @@ impl<R: AppRegistry> Runtime<R> {
             now: self.now,
             status: &self.status,
             platform: &self.platform,
+            settings: self.settings,
             apps: &self.entries,
         };
         let mut ctx = AppContext::new(view, &mut self.timers, &mut self.requests);

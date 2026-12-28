@@ -176,6 +176,58 @@ pub fn toast(ui: &mut Ui<'_>, message: &str) {
     );
 }
 
+/// Width of [`toggle`].
+pub const TOGGLE_WIDTH: u32 = 24;
+
+/// Draws a switch, 24x12, with its top-right corner at `position`.
+pub fn toggle(ui: &mut Ui<'_>, position: Point, on: bool) {
+    let colors = ui.theme().colors;
+    let origin = position - Point::new(TOGGLE_WIDTH as i32, 0);
+    let color = if on { colors.accent } else { colors.text_dim };
+    let body = Rectangle::new(origin, Size::new(TOGGLE_WIDTH, 12));
+    // The filled half makes the state visible without relying on colour.
+    let Ok(()) = body
+        .into_styled(PrimitiveStyle::with_stroke(color, 1))
+        .draw(ui);
+    let knob = if on { 13 } else { 2 };
+    ui.fill(
+        Rectangle::new(origin + Point::new(knob, 2), Size::new(9, 8)),
+        color,
+    );
+}
+
+/// Draws `< value >` with its top-right corner at `position`. An arrow is
+/// shown only when there is another value in that direction.
+pub fn selector(ui: &mut Ui<'_>, position: Point, value: &str, previous: bool, next: bool) {
+    let (colors, font) = (ui.theme().colors, ui.theme().fonts.body);
+    if next {
+        ui.text_right(position, ">", font, colors.accent);
+    }
+    let right = position - Point::new(10, 0);
+    ui.text_right(right, value, font, colors.text);
+    if previous {
+        let left = right - Point::new(text_width(font, value) as i32 + 4, 0);
+        ui.text_right(left, "<", font, colors.accent);
+    }
+}
+
+/// Draws a horizontal bar filled to `percent`.
+pub fn progress_bar(ui: &mut Ui<'_>, area: Rectangle, percent: u8) {
+    let colors = ui.theme().colors;
+    let Ok(()) = area
+        .into_styled(PrimitiveStyle::with_stroke(colors.text_dim, 1))
+        .draw(ui);
+    let inner = area.size.saturating_sub(Size::new(4, 4));
+    let width = inner.width * u32::from(percent.min(100)) / 100;
+    ui.fill(
+        Rectangle::new(
+            area.top_left + Point::new(2, 2),
+            Size::new(width, inner.height),
+        ),
+        colors.accent,
+    );
+}
+
 /// Selection and scroll position of a list with fixed-height rows.
 ///
 /// The selection stops at both ends instead of wrapping around.
@@ -327,6 +379,22 @@ mod tests {
             drawn.push((index, selected));
         });
         assert_eq!(drawn, [(3, false), (4, false), (5, false), (6, true)]);
+    }
+
+    #[test]
+    fn progress_bar_fills_proportionally() {
+        let filled = |percent| {
+            let mut fb = FrameBuffer::new();
+            let mut ui = Ui::new(&mut fb, &ASTRA_DARK);
+            progress_bar(
+                &mut ui,
+                Rectangle::new(Point::new(10, 10), Size::new(104, 8)),
+                percent,
+            );
+            let accent = ASTRA_DARK.colors.accent;
+            fb.pixels().iter().filter(|p| **p == accent).count()
+        };
+        assert_eq!([0, 50, 100, 255].map(filled), [0, 200, 400, 400]);
     }
 
     #[test]

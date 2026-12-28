@@ -17,4 +17,8 @@ pub trait Display {
     /// `pixels` is row-major and its length is always a non-zero multiple of
     /// [`WIDTH`]. Rows never extend past [`HEIGHT`].
     fn write_rows(&mut self, first_row: usize, pixels: &[Rgb565]) -> Result<(), Self::Error>;
+
+    /// Sets the backlight, from 1 to 100 percent. Called before the first
+    /// frame and whenever the setting changes.
+    fn set_brightness(&mut self, percent: u8) -> Result<(), Self::Error>;
 }

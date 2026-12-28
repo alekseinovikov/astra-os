@@ -13,7 +13,7 @@ use astra_ui::{
         primitives::{PrimitiveStyle, Rectangle},
     },
     framebuffer::FrameBuffer,
-    theme::ASTRA_DARK,
+    theme::Theme,
 };
 use minifb::{Key, KeyRepeat, Window, WindowOptions};
 use simulator::{Machine, screenshot};
@@ -38,7 +38,7 @@ pub fn run(machine: &mut Machine, scale: usize) -> Result<(), minifb::Error> {
     )?;
     window.set_target_fps(60);
 
-    let mut image = scaled(machine.screen(), scale);
+    let mut image = backlit(machine, scale, false);
     let mut help = false;
     let mut last = Instant::now();
     while window.is_open() {
@@ -69,32 +69,49 @@ pub fn run(machine: &mut Machine, scale: usize) -> Result<(), minifb::Error> {
         }
 
         if redraw {
-            image = if help {
-                scaled(&with_help(machine.screen()), scale)
-            } else {
-                scaled(machine.screen(), scale)
-            };
+            image = backlit(machine, scale, help);
         }
     }
     Ok(())
 }
 
-fn scaled(frame: &FrameBuffer, scale: usize) -> Vec<u32> {
+/// Renders the window: the screen dimmed by the simulated backlight, or at
+/// full brightness while the help is open.
+fn backlit(machine: &Machine, scale: usize, help: bool) -> Vec<u32> {
+    if help {
+        let theme = machine.runtime().settings().theme.theme();
+        scaled(&with_help(machine.screen(), theme), scale, 100)
+    } else {
+        scaled(machine.screen(), scale, machine.brightness())
+    }
+}
+
+/// Dims a colour channel. The lower half of the range is left out, because
+/// monitors make dark colours unreadable long before a backlight does.
+fn dim(channel: u8, percent: u8) -> u8 {
+    let level = 50 + u16::from(percent.min(100)) / 2;
+    (u16::from(channel) * level / 100) as u8
+}
+
+fn scaled(frame: &FrameBuffer, scale: usize, percent: u8) -> Vec<u32> {
     screenshot::to_rgb(frame, scale)
         .as_chunks()
         .0
         .iter()
-        .map(|&[r, g, b]| u32::from_be_bytes([0, r, g, b]))
+        .map(|&[r, g, b]| {
+            let [r, g, b] = [r, g, b].map(|c| dim(c, percent));
+            u32::from_be_bytes([0, r, g, b])
+        })
         .collect()
 }
 
 /// Draws the help on a copy, because it belongs to the simulator and not to
 /// the simulated screen.
-fn with_help(screen: &FrameBuffer) -> FrameBuffer {
+fn with_help(screen: &FrameBuffer, theme: &Theme) -> FrameBuffer {
     let mut frame = FrameBuffer::new();
     frame.write_rows(0, screen.pixels());
-    let mut ui = Ui::new(&mut frame, &ASTRA_DARK);
-    let (colors, fonts) = (ASTRA_DARK.colors, ASTRA_DARK.fonts);
+    let mut ui = Ui::new(&mut frame, theme);
+    let (colors, fonts) = (theme.colors, theme.fonts);
     let panel = Rectangle::new(Point::new(24, 10), Size::new(192, 115));
     ui.fill(panel, colors.background);
     let Ok(()) = panel
@@ -176,6 +193,13 @@ fn character(key: Key, shift: bool) -> Option<char> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dimming_keeps_the_screen_readable() {
+        assert_eq!(dim(200, 100), 200);
+        assert_eq!(dim(200, 10), 110);
+        assert_eq!(dim(0, 50), 0);
+    }
 
     #[test]
     fn shift_selects_the_second_legend() {

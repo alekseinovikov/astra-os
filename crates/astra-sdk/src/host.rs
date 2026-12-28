@@ -11,7 +11,7 @@ use core::{
 use astra_hal::time::Timestamp;
 use heapless::{String, Vec};
 
-use crate::{AppId, TimerError, TimerId};
+use crate::{AppId, Settings, TimerError, TimerId};
 
 /// Timers available to the active application.
 pub const MAX_TIMERS: usize = 4;
@@ -36,6 +36,8 @@ pub struct Requests {
     pub navigation: Option<Navigation>,
     /// Pending notification.
     pub notification: Option<String<NOTIFICATION_CAPACITY>>,
+    /// New system settings.
+    pub settings: Option<Settings>,
     /// Whether a redraw was requested.
     pub redraw: bool,
 }

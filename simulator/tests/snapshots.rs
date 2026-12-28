@@ -91,6 +91,24 @@ fn system_info() {
 }
 
 #[test]
+fn settings() {
+    let steps = "down down enter down left left";
+    check("settings", Config::default(), steps);
+}
+
+#[test]
+fn settings_paper_theme() {
+    let steps = "down down enter right down down enter down right";
+    check("settings-paper", Config::default(), steps);
+}
+
+#[test]
+fn launcher_amber_theme() {
+    let steps = "down down enter right right esc";
+    check("launcher-amber", Config::default(), steps);
+}
+
+#[test]
 fn simulated_time_is_deterministic() {
     let run = || {
         let mut machine = Machine::boot(Config::default()).unwrap();
