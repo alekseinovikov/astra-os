@@ -19,14 +19,15 @@ The same system runs as ESP32-S3 firmware in QEMU, with a virtual panel, keys
 from the serial port and saved state in emulated flash. See
 [emulator](development/emulator.md).
 
-The drivers for the Cardputer screen and keyboard are written and tested with
-simulated chips. `screen-test` and `keyboard-test` in `firmware/` are ready for
-checking them on the device.
+The program `cardputer` in `firmware/` is the same system with the drivers for the
+screen and keyboard of the Cardputer. It builds, and the drivers are tested with
+simulated chips, but **it has not run on the device**. `screen-test` and
+`keyboard-test` check the drivers one at a time.
 
 ## Known limitations
 
-- The firmware does not use the drivers for the screen and the keyboard yet and
-  has never run on a chip.
+- The firmware has never run on a chip. On the Cardputer it does not read the
+  battery yet and shows it as unknown.
   Latency and frame rate on the device are unknown.
 - CI builds the firmware but does not start it, not even in QEMU.
 - CI tests on Linux only. The simulator is meant to work on macOS and Windows
@@ -48,6 +49,7 @@ checking them on the device.
 ## Next task
 
 If the device has arrived: v0.4. Back up the factory flash first, then
-run `screen-test` and `keyboard-test`, then connect both drivers to the system.
+run `screen-test` and `keyboard-test`, then `cardputer`, see
+[first run](hardware/cardputer-adv.md#first-run).
 
 Otherwise: focus handling between widgets, the last open item of v0.2.

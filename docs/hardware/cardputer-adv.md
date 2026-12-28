@@ -110,11 +110,38 @@ in use:
   868 MHz band (power, duty cycle, channels) and make the region an explicit
   setting. This has **not** been researched yet.
 
-## First screen test
+## Before flashing anything
 
-`firmware/src/bin/screen-test.rs` shows this picture and fades the backlight. Flash
-it like the keyboard test below, with `screen-test` as the last part of the path,
-and **make the backup first**.
+1. Back up the complete flash of the new device and keep the file:
+   `espflash read-flash 0 0x800000 cardputer-factory.bin` (check the syntax of
+   the installed version).
+2. Enter download mode: power switch off, hold `G0`, connect USB, release [D].
+3. M5Stack also offers factory images: the Easyloader (Windows) linked from [D]
+   and [K], and the `M5Cardputer-UserDemo` sources, branch `CardputerADV`.
+   The Mesh Kit ships with Meshtastic, not with the plain Cardputer firmware [K].
+
+## First run
+
+Do this only after the backup above: flashing replaces the factory program. Run the
+three programs in this order. `PROGRAM` is `screen-test`, `keyboard-test` or
+`cardputer`.
+
+```sh
+cd firmware
+cargo build
+espflash flash --monitor --partition-table partitions.csv --flash-size 8mb \
+    target/xtensa-esp32s3-espidf/debug/PROGRAM
+```
+
+The log goes to UART 0 and to the USB port. UART 0 also drives GPIO 43, which is a
+clock line of the audio codec. That has to change before audio is used.
+
+Saved state lives at 0x310000, where the factory program may have left data. In QEMU
+the storage started with random bytes, zeros and text in that place.
+
+### Screen
+
+`firmware/src/bin/screen-test.rs` shows this picture and fades the backlight.
 
 ![Red, green and blue bars in a white frame](screen-test.png)
 
@@ -128,30 +155,24 @@ and **make the backup first**.
 
 Write down the transfer time that it prints.
 
-## First keyboard test
+### Keyboard
 
-`firmware/src/bin/keyboard-test.rs` prints every key event to the serial port. It
-needs no display. Flashing it replaces the factory program, so **make the backup
-below first**:
-
-```sh
-cd firmware
-espflash flash --monitor --partition-table partitions.csv --flash-size 8mb \
-    target/xtensa-esp32s3-espidf/debug/keyboard-test
-```
+`firmware/src/bin/keyboard-test.rs` prints every key event to the serial port.
 
 Check that all 56 keys report what is printed on them, that every press has a
 release, and what happens when three or more keys are held.
 
-## Before flashing anything
+### System
 
-1. Back up the complete flash of the new device and keep the file:
-   `espflash read-flash 0 0x800000 cardputer-factory.bin` (check the syntax of
-   the installed version).
-2. Enter download mode: power switch off, hold `G0`, connect USB, release [D].
-3. M5Stack also offers factory images: the Easyloader (Windows) linked from [D]
-   and [K], and the `M5Cardputer-UserDemo` sources, branch `CardputerADV`.
-   The Mesh Kit ships with Meshtastic, not with the plain Cardputer firmware [K].
+`cardputer` is Astra OS itself. Note the figures it logs after three seconds and
+then every 30 seconds: free memory and unused stack. Then check that
+
+- the launcher appears, and all applications open and close;
+- `Opt` goes to the launcher (no application uses Menu yet);
+- a note is still there after switching the device off and on;
+- keys are not lost while the screen is redrawn, for example when holding an arrow
+  key in a long note;
+- brightness looks reasonable at 10, 50 and 100 percent.
 
 ## Not found in these sources
 

@@ -41,7 +41,8 @@ application registration.
 - [x] Firmware build in CI
 - [x] Keyboard driver, tested with a simulated chip only
 - [x] Display driver, tested with a simulated chip only
-- [ ] Display and keyboard connected to the system
+- [x] Firmware for the Cardputer with both drivers, not run on the device
+- [ ] Battery level
 - [ ] Backup and recovery of the factory firmware
 - [ ] First run on the device
 

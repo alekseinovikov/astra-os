@@ -10,8 +10,15 @@ default-run = "astra-firmware"
 # Separate from the main workspace: another toolchain and another target.
 [workspace]
 
+[lib]
+harness = false
+
 [[bin]]
 name = "astra-firmware"
+harness = false
+
+[[bin]]
+name = "cardputer"
 harness = false
 
 [[bin]]

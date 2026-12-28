@@ -1,8 +1,17 @@
 # Emulator
 
-`firmware/` builds Astra OS for the ESP32-S3. Until the drivers for the
-Cardputer are connected to it, it runs only in Espressif's fork of QEMU, which
-emulates the processor, memory, flash, timers and serial port. **This is not a test on hardware.**
+`firmware/` builds Astra OS for the ESP32-S3. So far it has run only in
+Espressif's fork of QEMU, which emulates the processor, memory, flash, timers and
+serial port. **This is not a test on hardware.**
+
+| Program | For |
+|---|---|
+| `astra-firmware`, started by `cargo run` | QEMU |
+| `cardputer` | the device; stops in QEMU, which does not complete transfers to the screen |
+| `screen-test`, `keyboard-test` | the first run on the device |
+
+The first two differ only in their screen and keys. The main loop, storage and
+start-up are shared in `src/system.rs`.
 
 | | [Simulator](simulator.md) | Emulator |
 |---|---|---|

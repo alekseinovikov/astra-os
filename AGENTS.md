@@ -38,7 +38,7 @@ snapshot images before committing them.
 | Something applications ask the system for | `crates/astra-sdk`, carried out in `crates/astra-core` |
 | New kind of hardware value or driver contract | `crates/astra-hal` |
 | Simulated hardware | `simulator/src/machine.rs` |
-| ESP32-S3 platform | `firmware/`, a workspace of its own |
+| ESP32-S3 platform, start-up and main loop | `firmware/`, a workspace of its own |
 | Portable drivers for the Cardputer | `crates/astra-cardputer` |
 | Input from a serial terminal | `crates/astra-terminal` |
 

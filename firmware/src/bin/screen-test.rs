@@ -6,77 +6,34 @@
 //! such screen, so there it only proves that the program starts.
 
 use std::{
+    fmt::Debug,
     sync::{Mutex, PoisonError},
     thread,
     time::{Duration, Instant},
 };
 
-use astra_cardputer::{SCREEN_BUFFER, Screen, ScreenError, TestImage};
+use astra_cardputer::TestImage;
+use astra_firmware::cardputer;
 use astra_hal::display::Display;
 use astra_ui::{embedded_graphics::Drawable, framebuffer::FrameBuffer};
-use esp_idf_svc::{
-    hal::{
-        delay::FreeRtos,
-        gpio::{AnyIOPin, PinDriver},
-        ledc::{LedcDriver, LedcTimerDriver, Resolution, config::TimerConfig},
-        peripherals::Peripherals,
-        spi::{
-            Dma, SpiDeviceDriver, SpiDriver,
-            config::{Config, DriverConfig},
-        },
-        units::FromValueType,
-    },
-    sys::{self, EspError},
-};
 
 /// Too large for a stack.
 static FRAME: Mutex<FrameBuffer> = Mutex::new(FrameBuffer::new());
 
 fn main() {
-    sys::link_patches();
+    esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
     if let Err(error) = run() {
         log::error!("{error}");
     }
 }
 
-fn run() -> Result<(), EspError> {
-    // Pins, clock and backlight frequency: docs/hardware/cardputer-adv.md.
-    let peripherals = Peripherals::take()?;
-    let pins = peripherals.pins;
-    let bus = SpiDriver::new(
-        peripherals.spi3,
-        pins.gpio36,
-        pins.gpio35,
-        AnyIOPin::none(),
-        &DriverConfig::new().dma(Dma::Auto(4096)),
-    )?;
-    let config = Config::new().baudrate(40.MHz().into()).write_only(true);
-    let device = SpiDeviceDriver::new(bus, Some(pins.gpio37), &config)?;
-    let timer = LedcTimerDriver::new(
-        peripherals.ledc.timer0,
-        &TimerConfig::new()
-            .frequency(256.Hz())
-            .resolution(Resolution::Bits9),
-    )?;
-    let backlight = LedcDriver::new(peripherals.ledc.channel0, timer, pins.gpio38)?;
-
-    let mut buffer = Box::new([0; SCREEN_BUFFER]);
-    let screen = Screen::new(
-        device,
-        PinDriver::output(pins.gpio34)?,
-        PinDriver::output(pins.gpio33)?,
-        backlight,
-        &mut buffer,
-        &mut FreeRtos,
-    );
-    if let Err(error) = screen.and_then(|mut screen| show(&mut screen)) {
-        log::error!("screen: {error:?}");
-    }
-    Ok(())
+fn run() -> Result<(), String> {
+    let (screen, _) = cardputer::ports().map_err(|e| e.to_string())?;
+    show(&mut screen.open()?).map_err(|e| format!("screen: {e:?}"))
 }
 
-fn show(screen: &mut impl Display<Error = ScreenError>) -> Result<(), ScreenError> {
+fn show<E: Debug>(screen: &mut impl Display<Error = E>) -> Result<(), E> {
     let mut frame = FRAME.lock().unwrap_or_else(PoisonError::into_inner);
     let Ok(()) = TestImage::new().draw(&mut *frame);
 
