@@ -21,6 +21,9 @@ pub struct Config {
     pub battery: Option<Battery>,
     /// Wall clock at boot; it advances with virtual time.
     pub clock: Option<TimeOfDay>,
+    /// Reported processor. Defaults to the host architecture, so tests that
+    /// compare images have to set it.
+    pub cpu: &'static str,
 }
 
 impl Default for Config {
@@ -34,6 +37,7 @@ impl Default for Config {
                 hour: 14,
                 minute: 32,
             }),
+            cpu: std::env::consts::ARCH,
         }
     }
 }
@@ -65,7 +69,7 @@ impl Machine {
     pub fn boot(config: Config) -> Result<Self, BootError> {
         let platform = PlatformInfo {
             name: "Desktop simulator",
-            cpu: std::env::consts::ARCH,
+            cpu: config.cpu,
             simulated: true,
             version: env!("CARGO_PKG_VERSION"),
         };

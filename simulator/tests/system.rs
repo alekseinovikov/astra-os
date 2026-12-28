@@ -117,6 +117,7 @@ fn missing_hardware_does_not_prevent_boot() {
     let config = Config {
         battery: None,
         clock: None,
+        ..Config::default()
     };
     let mut machine = Machine::boot(config).unwrap();
     machine.tap(KeyCode::Down);

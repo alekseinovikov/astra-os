@@ -84,6 +84,7 @@ fn system_info() {
     });
     let config = Config {
         battery,
+        cpu: "test-cpu",
         ..Config::default()
     };
     check("system-info", config, "down enter wait:3725000");
