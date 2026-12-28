@@ -10,9 +10,14 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Adds the example application of the SDK.
+example = ["dep:app-example"]
+
 [dependencies]
 app-calculator.workspace = true
 app-clock.workspace = true
+app-example = { workspace = true, optional = true }
 app-launcher.workspace = true
 app-notes.workspace = true
 app-settings.workspace = true

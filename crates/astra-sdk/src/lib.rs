@@ -13,13 +13,14 @@ mod event;
 pub mod host;
 mod settings;
 pub mod state;
+pub mod testing;
 
 pub use app::{AppEntry, AppError, AppId, AppMetadata, AppState, Application, EventResult};
 pub use context::{AppContext, SystemView, TimerError};
-pub use event::{Action, Event, InputEvent, TimerId};
+pub use event::{Event, InputEvent, TimerId};
 pub use settings::{Brightness, RepeatSpeed, Settings};
 
 pub use astra_hal::{display, system, time::Timestamp};
-pub use astra_ui::{Ui, embedded_graphics, icon::Icon, text, theme, widgets};
+pub use astra_ui::{Action, Ui, embedded_graphics, icon::Icon, text, text_width, theme, widgets};
 pub use core::time::Duration;
 pub use heapless;

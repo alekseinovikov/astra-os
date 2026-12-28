@@ -100,7 +100,8 @@ pub trait Application {
     }
 
     /// Writes everything that must survive a restart. Called some time after
-    /// [`AppContext::save_state`], at most 4,608 bytes.
+    /// [`AppContext::save_state`], at most
+    /// [`STATE_CAPACITY`](crate::state::STATE_CAPACITY) bytes.
     fn save(&self, _out: &mut StateWriter<'_>) -> Result<(), StateError> {
         Ok(())
     }

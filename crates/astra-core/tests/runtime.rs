@@ -64,7 +64,11 @@ impl Application for Probe {
                 return EventResult::Handled;
             }
             Event::Alarm => {
-                self.record("alarm");
+                self.record(if ctx.is_foreground() {
+                    "alarm"
+                } else {
+                    "background alarm"
+                });
                 // Everything that the background must not be able to do.
                 ctx.launch(AppId(self.id));
                 let mut settings = ctx.view().settings;
@@ -76,6 +80,7 @@ impl Application for Probe {
                 return EventResult::Handled;
             }
             Event::Input(input) => input,
+            _ => return EventResult::Ignored,
         };
         let repeat = if input.repeat { "+" } else { "" };
         self.record(format_args!("{:?}{repeat}", input.action));
@@ -385,7 +390,7 @@ fn an_alarm_reaches_a_suspended_application_once() {
         Some(Timestamp::from_millis(100))
     );
     rig.tick(100);
-    assert_eq!(rig.take_log(), ["b:timer1", "a:alarm"]);
+    assert_eq!(rig.take_log(), ["b:timer1", "a:background alarm"]);
     assert_eq!(rig.runtime.notification(), Some("ring"));
     // It could neither come to the front, change settings nor set timers.
     assert_eq!(rig.active(), "b");

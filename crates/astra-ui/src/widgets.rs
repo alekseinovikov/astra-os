@@ -9,7 +9,7 @@ use embedded_graphics::{
 };
 
 use crate::{
-    Ui,
+    Action, Ui,
     text::{TextBuffer, wrap},
     ui::text_width,
 };
@@ -441,6 +441,17 @@ impl ListState {
     pub fn previous(&mut self, len: usize, visible: usize) {
         self.select(self.selected.saturating_sub(1), len, visible);
     }
+
+    /// Moves the selection if the action asks for it, and returns whether it
+    /// did. Arrows and Tab work the same in every list this way.
+    pub fn navigate(&mut self, action: Action, len: usize, visible: usize) -> bool {
+        match action {
+            Action::Up | Action::FocusPrevious => self.previous(len, visible),
+            Action::Down | Action::FocusNext => self.next(len, visible),
+            _ => return false,
+        }
+        true
+    }
 }
 
 /// How many rows of `row_height` fit into an area of the given height.
@@ -505,6 +516,18 @@ mod tests {
         );
         assert_eq!(content.size.height, CONTENT_HEIGHT);
         assert_eq!(action.top_left.y as u32 + action.size.height, 135);
+    }
+
+    #[test]
+    fn lists_react_to_arrows_and_tab_only() {
+        let mut list = ListState::default();
+        assert!(list.navigate(Action::Down, 3, 2));
+        assert!(list.navigate(Action::FocusNext, 3, 2));
+        assert_eq!(list.selected(), 2);
+        assert!(list.navigate(Action::Up, 3, 2));
+        assert!(list.navigate(Action::FocusPrevious, 3, 2));
+        assert_eq!(list.selected(), 0);
+        assert!(!list.navigate(Action::Confirm, 3, 2));
     }
 
     #[test]

@@ -29,6 +29,7 @@ version = "0.1.0"
 dependencies = [
  "app-calculator",
  "app-clock",
+ "app-example",
  "app-launcher",
  "app-notes",
  "app-settings",
@@ -46,6 +47,13 @@ dependencies = [
 
 [[package]]
 name = "app-clock"
+version = "0.1.0"
+dependencies = [
+ "astra-sdk",
+]
+
+[[package]]
+name = "app-example"
 version = "0.1.0"
 dependencies = [
  "astra-sdk",

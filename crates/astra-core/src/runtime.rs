@@ -442,7 +442,6 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
             self.toast = Some(Toast { message, expires });
             self.redraw = true;
         }
-        self.redraw |= core::mem::take(&mut self.requests.redraw);
     }
 
     fn transition(&mut self, navigation: Navigation) {
@@ -523,7 +522,8 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
             settings: self.settings,
             apps: &self.entries,
         };
-        let mut ctx = AppContext::new(view, &mut self.timers, &mut self.requests);
+        let foreground = self.entries[index].state == AppState::Active;
+        let mut ctx = AppContext::new(view, foreground, &mut self.timers, &mut self.requests);
         let result = self.registry.get_mut(index).map(|app| call(app, &mut ctx));
         if core::mem::take(&mut self.requests.save) {
             self.persistence.mark(index, self.now);

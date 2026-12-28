@@ -13,6 +13,7 @@ cargo run -p simulator -- --script "..."    # headless, see --help
 cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
 cargo test
+cargo test -p simulator --features example --test example
 cargo build -p app-bundle --target thumbv7em-none-eabihf   # proves no_std
 UPDATE_SNAPSHOTS=1 cargo test -p simulator --test snapshots
 ```
@@ -32,7 +33,7 @@ snapshot images before committing them.
 
 | Change | Place |
 |---|---|
-| New application | `apps/<name>`, registered in `apps/bundle` |
+| New application | `apps/<name>`, copied from `apps/example`, registered in `apps/bundle` |
 | New widget, icon or colour | `crates/astra-ui` |
 | Something applications ask the system for | `crates/astra-sdk`, carried out in `crates/astra-core` |
 | New kind of hardware value or driver contract | `crates/astra-hal` |

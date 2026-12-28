@@ -4,6 +4,9 @@
 //! changes, raise [`Application::state_version`](crate::Application::state_version)
 //! and keep reading the old one.
 
+/// Largest state of one application in bytes.
+pub const STATE_CAPACITY: usize = 4608;
+
 /// The state is damaged, has an unknown version or does not fit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StateError;
@@ -45,10 +48,20 @@ impl<'a> StateWriter<'a> {
         self.bytes(&[value])
     }
 
+    /// Writes a number of two bytes.
+    pub fn u16(&mut self, value: u16) -> Result<(), StateError> {
+        self.bytes(&value.to_le_bytes())
+    }
+
+    /// Writes a number of four bytes.
+    pub fn u32(&mut self, value: u32) -> Result<(), StateError> {
+        self.bytes(&value.to_le_bytes())
+    }
+
     /// Writes a string of at most 65,535 bytes.
     pub fn str(&mut self, value: &str) -> Result<(), StateError> {
         let length = u16::try_from(value.len()).map_err(|_| StateError)?;
-        self.bytes(&length.to_le_bytes())?;
+        self.u16(length)?;
         self.bytes(value.as_bytes())
     }
 }
@@ -72,13 +85,26 @@ impl<'a> StateReader<'a> {
 
     /// Reads one byte.
     pub fn u8(&mut self) -> Result<u8, StateError> {
-        self.bytes(1).map(|b| b[0])
+        self.array().map(|[value]| value)
+    }
+
+    /// Reads a number of two bytes.
+    pub fn u16(&mut self) -> Result<u16, StateError> {
+        self.array().map(u16::from_le_bytes)
+    }
+
+    /// Reads a number of four bytes.
+    pub fn u32(&mut self) -> Result<u32, StateError> {
+        self.array().map(u32::from_le_bytes)
+    }
+
+    fn array<const N: usize>(&mut self) -> Result<[u8; N], StateError> {
+        self.bytes(N)?.try_into().map_err(|_| StateError)
     }
 
     /// Reads a string.
     pub fn str(&mut self) -> Result<&'a str, StateError> {
-        let length = self.bytes(2)?;
-        let length = u16::from_le_bytes([length[0], length[1]]);
+        let length = self.u16()?;
         core::str::from_utf8(self.bytes(length.into())?).map_err(|_| StateError)
     }
 }
@@ -99,6 +125,18 @@ mod tests {
         assert_eq!(data.u8(), Ok(7));
         assert_eq!(data.str(), Ok("привет"));
         assert_eq!(data.u8(), Err(StateError));
+    }
+
+    #[test]
+    fn numbers_are_little_endian() {
+        let mut buffer = [0; 6];
+        let mut out = StateWriter::new(&mut buffer);
+        out.u16(0x0102).unwrap();
+        out.u32(0x0304_0506).unwrap();
+        assert_eq!(buffer, [2, 1, 6, 5, 4, 3]);
+        let mut data = StateReader::new(&buffer);
+        assert_eq!((data.u16(), data.u32()), (Ok(0x0102), Ok(0x0304_0506)));
+        assert_eq!(data.u16(), Err(StateError));
     }
 
     #[test]

@@ -13,6 +13,5 @@ mod queue;
 mod runtime;
 
 pub use compositor::Compositor;
-pub use persistence::STATE_CAPACITY;
 pub use queue::{EventQueue, QueueFull};
 pub use runtime::{AppRegistry, BootError, EVENT_QUEUE_CAPACITY, MAX_APPS, Runtime};

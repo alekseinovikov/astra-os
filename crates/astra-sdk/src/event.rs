@@ -1,31 +1,4 @@
-/// What the user meant, independent of which physical key was used.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Action {
-    /// Move up.
-    Up,
-    /// Move down.
-    Down,
-    /// Move left.
-    Left,
-    /// Move right.
-    Right,
-    /// Activate the focused item.
-    Confirm,
-    /// Go back. If the application ignores it, the application is closed.
-    Back,
-    /// Open the context menu.
-    Menu,
-    /// Delete the previous character.
-    Backspace,
-    /// Delete the next character, or clear.
-    Delete,
-    /// Move focus forward.
-    FocusNext,
-    /// Move focus backward.
-    FocusPrevious,
-    /// A printable character.
-    Text(char),
-}
+use astra_ui::Action;
 
 /// A semantic input event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,7 +15,10 @@ pub struct TimerId(pub u8);
 
 /// Something an application may react to. A suspended application receives
 /// nothing but its alarm.
+///
+/// More events may follow, so a `match` needs a `_` arm that ignores them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Event {
     /// Keyboard input.
     Input(InputEvent),

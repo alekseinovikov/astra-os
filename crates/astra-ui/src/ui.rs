@@ -64,6 +64,18 @@ impl<'a> Ui<'a> {
         self.text(Point::new(left, position.y), text, font, color);
     }
 
+    /// Draws one line of text centred horizontally on `position`.
+    pub fn text_centered(
+        &mut self,
+        position: Point,
+        text: &str,
+        font: &MonoFont<'_>,
+        color: Rgb565,
+    ) {
+        let left = position.x - text_width(font, text) as i32 / 2;
+        self.text(Point::new(left, position.y), text, font, color);
+    }
+
     /// Draws text no wider than `max_width`, ending in `..` when it is cut.
     pub fn text_ellipsis(
         &mut self,
@@ -104,7 +116,7 @@ fn advance(font: &MonoFont<'_>) -> u32 {
 }
 
 /// Width of one line of text in pixels.
-pub(crate) fn text_width(font: &MonoFont<'_>, text: &str) -> u32 {
+pub fn text_width(font: &MonoFont<'_>, text: &str) -> u32 {
     text.chars().count() as u32 * advance(font)
 }
 

@@ -1,7 +1,7 @@
 //! The runtime side of [`AppContext`](crate::AppContext).
 //!
-//! Applications do not need this module. It is public so that the runtime and
-//! application unit tests can construct a context.
+//! Applications do not need this module. It is public for the runtime. Unit tests
+//! of applications use [`testing`](crate::testing).
 
 use core::{
     fmt::{self, Write},
@@ -42,8 +42,6 @@ pub struct Requests {
     pub save: bool,
     /// Change of the alarm: a new time, or `None` to cancel it.
     pub alarm: Option<Option<Timestamp>>,
-    /// Whether a redraw was requested.
-    pub redraw: bool,
 }
 
 impl Requests {

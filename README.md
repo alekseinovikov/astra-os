@@ -15,7 +15,7 @@ SDK, and everything runs in a desktop simulator first.
 
 ## Status
 
-**v0.1 complete, v0.2 in progress, no hardware yet.** The firmware runs
+**v0.1 and v0.3 complete, v0.2 in progress, no hardware yet.** The firmware runs
 in an [emulator](docs/development/emulator.md) only, and nothing has been tested
 on a physical device. See [project status](docs/project-status.md) and the
 [roadmap](docs/roadmap.md).

@@ -68,8 +68,7 @@ impl Notes {
         let rows = self.notes.len() + 1;
         let selected = self.list.selected().checked_sub(1);
         match action {
-            Action::Up | Action::FocusPrevious => self.list.previous(rows, VISIBLE_ROWS),
-            Action::Down | Action::FocusNext => self.list.next(rows, VISIBLE_ROWS),
+            action if self.list.navigate(action, rows, VISIBLE_ROWS) => {}
             Action::Confirm => match selected {
                 Some(index) => self.edit(index),
                 None if self.notes.push(Note::new()).is_ok() => self.edit(self.notes.len() - 1),
@@ -308,38 +307,16 @@ impl Application for Notes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use astra_sdk::{
-        InputEvent, Settings, Timestamp,
-        host::{Requests, Timers},
-        system::{PlatformInfo, SystemStatus},
-    };
+    use astra_sdk::{state::STATE_CAPACITY, testing::TestHost};
 
     /// Runs actions and returns the last notification.
     fn act(
         notes: &mut Notes,
         actions: impl IntoIterator<Item = Action>,
     ) -> Option<std::string::String> {
-        let platform = PlatformInfo {
-            name: "Test",
-            cpu: "test",
-            simulated: true,
-            version: "0",
-        };
-        let (mut timers, mut requests) = (Timers::default(), Requests::default());
-        for action in actions {
-            let view = SystemView {
-                now: Timestamp::BOOT,
-                status: &SystemStatus::default(),
-                platform: &platform,
-                persistent: false,
-                settings: Settings::default(),
-                apps: &[],
-            };
-            let mut ctx = AppContext::new(view, &mut timers, &mut requests);
-            let repeat = false;
-            let _ = notes.on_event(Event::Input(InputEvent { action, repeat }), &mut ctx);
-        }
-        requests.notification.map(|n| n.as_str().into())
+        let mut host = TestHost::default();
+        host.press_all(notes, actions);
+        host.notification().map(Into::into)
     }
 
     fn write(notes: &mut Notes, text: &str) {
@@ -413,8 +390,7 @@ mod tests {
             let note = Note::from_text(&"n".repeat(NOTE_SIZE)).unwrap();
             notes.notes.push(note).unwrap();
         }
-        // The capacity guaranteed by the system.
-        let mut buffer = [0; 4608];
+        let mut buffer = [0; STATE_CAPACITY];
         let mut out = StateWriter::new(&mut buffer);
         notes.save(&mut out).unwrap();
         let mut restored = Notes::default();

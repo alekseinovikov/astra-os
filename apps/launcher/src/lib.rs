@@ -39,8 +39,7 @@ impl Application for Launcher {
         // The launcher itself is always the first entry.
         let apps = ctx.view().apps.get(1..).unwrap_or_default();
         match input.action {
-            Action::Up | Action::FocusPrevious => self.list.previous(apps.len(), VISIBLE_ROWS),
-            Action::Down | Action::FocusNext => self.list.next(apps.len(), VISIBLE_ROWS),
+            action if self.list.navigate(action, apps.len(), VISIBLE_ROWS) => {}
             Action::Confirm => {
                 if let Some(app) = apps.get(self.list.selected()) {
                     ctx.launch(app.metadata.id);

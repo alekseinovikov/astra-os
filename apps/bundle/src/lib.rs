@@ -22,11 +22,13 @@ pub struct Bundle {
     clock: Clock,
     system_info: SystemInfo,
     settings: SettingsApp,
+    #[cfg(feature = "example")]
+    example: app_example::Counters,
 }
 
 impl AppRegistry for Bundle {
     fn len(&self) -> usize {
-        6
+        6 + usize::from(cfg!(feature = "example"))
     }
 
     fn get(&self, index: usize) -> Option<&dyn Application> {
@@ -37,6 +39,8 @@ impl AppRegistry for Bundle {
             3 => &self.clock,
             4 => &self.system_info,
             5 => &self.settings,
+            #[cfg(feature = "example")]
+            6 => &self.example,
             _ => return None,
         })
     }
@@ -49,6 +53,8 @@ impl AppRegistry for Bundle {
             3 => &mut self.clock,
             4 => &mut self.system_info,
             5 => &mut self.settings,
+            #[cfg(feature = "example")]
+            6 => &mut self.example,
             _ => return None,
         })
     }

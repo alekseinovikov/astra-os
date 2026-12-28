@@ -26,13 +26,13 @@ application registration.
 - [x] More themes (Paper, Amber) and switching at runtime
 - [x] Settings application: theme, brightness, key repeat; in memory only
 
-## v0.3 Application SDK: started
+## v0.3 Application SDK: complete
 
 - [x] Application registration, lifecycle, navigation
 - [x] Saved state for applications and settings; files in the simulator
 - [x] Alarms for suspended applications; Clock with stopwatch and countdown
-- [ ] Example application in the repository
-- [ ] API review before calling it stable
+- [x] Example application in the repository
+- [x] API review, see [ADR 8](adr/0008-sdk-review.md)
 
 ## v0.4 Physical hardware: started
 

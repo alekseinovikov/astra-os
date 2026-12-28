@@ -36,15 +36,22 @@ pub struct TimerError;
 /// Requests are carried out after the callback returns.
 pub struct AppContext<'a> {
     view: SystemView<'a>,
+    foreground: bool,
     timers: &'a mut Timers,
     requests: &'a mut Requests,
 }
 
 impl<'a> AppContext<'a> {
     /// Creates a context. Called by the runtime, not by applications.
-    pub fn new(view: SystemView<'a>, timers: &'a mut Timers, requests: &'a mut Requests) -> Self {
+    pub fn new(
+        view: SystemView<'a>,
+        foreground: bool,
+        timers: &'a mut Timers,
+        requests: &'a mut Requests,
+    ) -> Self {
         Self {
             view,
+            foreground,
             timers,
             requests,
         }
@@ -53,6 +60,12 @@ impl<'a> AppContext<'a> {
     /// The current state of the system.
     pub fn view(&self) -> &SystemView<'a> {
         &self.view
+    }
+
+    /// Whether this application is on screen. `false` in `on_suspend`,
+    /// `on_stop` and when an alarm goes off in the background.
+    pub fn is_foreground(&self) -> bool {
+        self.foreground
     }
 
     /// Opens another application, or resumes it if it is suspended.
@@ -90,11 +103,6 @@ impl<'a> AppContext<'a> {
     /// flash, and saves at once when the application leaves the foreground.
     pub fn save_state(&mut self) {
         self.requests.save = true;
-    }
-
-    /// Redraws the screen even if the event is reported as ignored.
-    pub fn request_redraw(&mut self) {
-        self.requests.redraw = true;
     }
 
     /// Fires [`Event::Timer`](crate::Event::Timer) once after `delay`.

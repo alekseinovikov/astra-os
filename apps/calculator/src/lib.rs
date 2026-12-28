@@ -10,6 +10,7 @@ use astra_sdk::{
     embedded_graphics::{prelude::*, primitives::Rectangle},
     heapless::{Deque, String},
     text::TextBuffer,
+    text_width,
     widgets::{self, ActionHint},
 };
 use eval::{ANSWER, EvalError, evaluate};
@@ -173,7 +174,7 @@ impl Application for Calculator {
         for (row, entry) in self.history.iter().rev().enumerate() {
             let y = panel_top - 1 - (row as i32 + 1) * LINE;
             let value = format_number(entry.value);
-            let value_width = value.len() as i32 * 6;
+            let value_width = text_width(fonts.body, &value) as i32;
             ui.text_right(Point::new(right, y), &value, fonts.body, colors.text_dim);
             let room = (right - left - value_width - 8).max(0) as u32;
             ui.text_ellipsis(

@@ -2,7 +2,8 @@
 
 Updated: 2026-12-28
 
-- **Last completed milestone:** v0.1, desktop simulator
+- **Last completed milestone:** v0.3, application SDK, reviewed on six
+  applications and with an example. v0.1 is complete as well.
 - **Current milestone:** v0.2, UI framework. Settings, Notes, themes, text input,
   dialog, toggle, selector and progress bar are done; focus handling is open.
 - **Hardware validation:** none. The device has not arrived.
@@ -44,5 +45,5 @@ from the serial port and saved state in emulated flash. See
 If the device has arrived: v0.4, drivers for display and keyboard in
 `firmware/`. Back up the factory flash first.
 
-Otherwise: an example application and a review of the SDK (v0.3), so that the
-API can be called stable.
+Otherwise: focus handling between widgets, the last open item of v0.2, or a
+firmware build in CI.

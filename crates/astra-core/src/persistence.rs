@@ -4,12 +4,10 @@ use astra_hal::{
     storage::{Storage, StorageError},
     time::Timestamp,
 };
-use astra_sdk::state::{StateError, StateReader, StateWriter};
+use astra_sdk::state::{STATE_CAPACITY, StateError, StateReader, StateWriter};
 
 use crate::MAX_APPS;
 
-/// Largest state of one application in bytes.
-pub const STATE_CAPACITY: usize = 4608;
 /// Slot of the system itself, behind those of the applications.
 pub(crate) const SYSTEM: usize = MAX_APPS;
 

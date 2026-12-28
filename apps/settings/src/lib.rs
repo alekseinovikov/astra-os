@@ -148,15 +148,10 @@ impl Application for SettingsApp {
         let Event::Input(input) = event else {
             return EventResult::Ignored;
         };
+        if self.list.navigate(input.action, ITEMS.len(), VISIBLE_ROWS) {
+            return EventResult::Handled;
+        }
         let change = match input.action {
-            Action::Up | Action::FocusPrevious => {
-                self.list.previous(ITEMS.len(), VISIBLE_ROWS);
-                return EventResult::Handled;
-            }
-            Action::Down | Action::FocusNext => {
-                self.list.next(ITEMS.len(), VISIBLE_ROWS);
-                return EventResult::Handled;
-            }
             Action::Left => Change::Previous,
             Action::Right => Change::Next,
             Action::Confirm | Action::Text(' ') => Change::Cycle,

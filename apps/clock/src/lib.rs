@@ -90,7 +90,6 @@ impl Stopwatch {
 #[derive(Debug)]
 pub struct Clock {
     page: Page,
-    visible: bool,
     stopwatch: Stopwatch,
     digits: Digits,
     countdown: Countdown,
@@ -100,7 +99,6 @@ impl Default for Clock {
     fn default() -> Self {
         Self {
             page: Page::default(),
-            visible: false,
             stopwatch: Stopwatch::default(),
             digits: Digits::DEFAULT,
             countdown: Countdown::Setup,
@@ -116,7 +114,6 @@ impl Clock {
     }
 
     fn show(&mut self, ctx: &mut AppContext<'_>) {
-        self.visible = true;
         if matches!(self.countdown, Countdown::Ringing { .. }) {
             self.page = Page::Timer;
             ctx.cancel_alarm();
@@ -148,7 +145,7 @@ impl Clock {
             _ => return,
         };
         self.countdown = Countdown::Ringing { reminders };
-        if self.visible && self.page == Page::Timer {
+        if ctx.is_foreground() && self.page == Page::Timer {
             return;
         }
         ctx.notify("Time is up");
@@ -297,8 +294,8 @@ fn big(ui: &mut Ui<'_>, text: &str, color: Rgb565) {
 fn caption(ui: &mut Ui<'_>, text: &str, color: Rgb565) {
     let font = ui.theme().fonts.body;
     let area = ui.area();
-    let left = (area.size.width as i32 - text.len() as i32 * 6) / 2;
-    ui.text(area.top_left + Point::new(left, 88), text, font, color);
+    let center = area.size.width as i32 / 2;
+    ui.text_centered(area.top_left + Point::new(center, 88), text, font, color);
 }
 
 impl Application for Clock {
@@ -321,12 +318,7 @@ impl Application for Clock {
         self.show(ctx);
     }
 
-    fn on_suspend(&mut self, _ctx: &mut AppContext<'_>) {
-        self.visible = false;
-    }
-
     fn on_stop(&mut self, _ctx: &mut AppContext<'_>) {
-        self.visible = false;
         if matches!(self.countdown, Countdown::Ringing { .. }) {
             self.countdown = Countdown::Setup;
         }
@@ -339,7 +331,6 @@ impl Application for Clock {
                 EventResult::Handled
             }
             Event::Timer(REFRESH) => EventResult::Handled,
-            Event::Timer(_) => EventResult::Ignored,
             Event::Input(input) => match input.action {
                 Action::Left | Action::FocusPrevious => {
                     self.page = self.page.previous();
@@ -362,8 +353,9 @@ impl Application for Clock {
                     Page::Timer => self.on_timer(action, ctx),
                 },
             },
+            _ => EventResult::Ignored,
         };
-        if self.visible && result == EventResult::Handled {
+        if ctx.is_foreground() && result == EventResult::Handled {
             self.schedule_refresh(ctx);
         }
         result
@@ -376,15 +368,14 @@ impl Application for Clock {
     /// Only the chosen duration. Without a clock that runs through a restart, a
     /// running countdown cannot be continued.
     fn save(&self, out: &mut StateWriter<'_>) -> Result<(), StateError> {
-        out.bytes(&self.digits.raw().to_le_bytes())
+        out.u16(self.digits.raw())
     }
 
     fn restore(&mut self, version: u8, data: &mut StateReader<'_>) -> Result<(), StateError> {
         if version != 1 {
             return Err(StateError);
         }
-        let raw = u16::from_le_bytes([data.u8()?, data.u8()?]);
-        self.digits = Digits::from_raw(raw).ok_or(StateError)?;
+        self.digits = Digits::from_raw(data.u16()?).ok_or(StateError)?;
         Ok(())
     }
 
@@ -420,8 +411,12 @@ impl Application for Clock {
             } else {
                 colors.text_dim
             };
-            let text_left = left + (TAB_WIDTH - name.len() as i32 * 6) / 2;
-            ui.text(Point::new(text_left, origin.y + 5), name, font, color);
+            ui.text_centered(
+                Point::new(left + TAB_WIDTH / 2, origin.y + 5),
+                name,
+                font,
+                color,
+            );
             if selected {
                 let line = Rectangle::new(
                     Point::new(left + 8, origin.y + 18),

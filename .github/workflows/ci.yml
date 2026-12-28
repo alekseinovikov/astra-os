@@ -32,6 +32,7 @@ jobs:
       - run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked
+      - run: cargo test --locked -p simulator --features example --test example
       - name: Headless run
         run: cargo run --locked -p simulator -- --script "enter type:6*7 enter shot:target/calculator.png"
       - uses: actions/upload-artifact@v7

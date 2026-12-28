@@ -4,8 +4,8 @@
 use core::fmt::Write;
 
 use astra_sdk::{
-    Action, AppContext, AppError, AppId, AppMetadata, Application, Duration, Event, EventResult,
-    Icon, SystemView, TimerId, Ui,
+    AppContext, AppError, AppId, AppMetadata, Application, Duration, Event, EventResult, Icon,
+    SystemView, TimerId, Ui,
     display::{HEIGHT, WIDTH},
     embedded_graphics::prelude::*,
     heapless::String,
@@ -95,15 +95,12 @@ impl Application for SystemInfo {
 
     fn on_event(&mut self, event: Event, _ctx: &mut AppContext<'_>) -> EventResult {
         match event {
-            Event::Timer(REFRESH) => {}
-            Event::Input(input) => match input.action {
-                Action::Up => self.list.previous(FIELDS.len(), VISIBLE_ROWS),
-                Action::Down => self.list.next(FIELDS.len(), VISIBLE_ROWS),
-                _ => return EventResult::Ignored,
-            },
-            Event::Timer(_) | Event::Alarm => return EventResult::Ignored,
+            Event::Timer(REFRESH) => EventResult::Handled,
+            Event::Input(input) if self.list.navigate(input.action, FIELDS.len(), VISIBLE_ROWS) => {
+                EventResult::Handled
+            }
+            _ => EventResult::Ignored,
         }
-        EventResult::Handled
     }
 
     fn actions(&self) -> &[ActionHint] {
@@ -140,28 +137,20 @@ impl Application for SystemInfo {
 mod tests {
     use super::*;
     use astra_sdk::{
-        Settings, Timestamp,
-        system::{MemoryInfo, PlatformInfo, SystemStatus},
+        Timestamp,
+        system::{MemoryInfo, SystemStatus},
+        testing::TestHost,
     };
 
     fn value(label: &str, now: u64, status: SystemStatus) -> Value {
-        let platform = PlatformInfo {
-            name: "Test",
-            cpu: "test",
-            simulated: true,
-            version: "1.2.3",
-        };
-        let view = SystemView {
+        let host = TestHost {
             now: Timestamp::from_millis(now),
-            status: &status,
-            platform: &platform,
-            persistent: false,
-            settings: Settings::default(),
-            apps: &[],
+            status,
+            ..TestHost::default()
         };
         let (_, field) = FIELDS.iter().find(|f| f.0 == label).unwrap();
         let mut out = Value::new();
-        field(&view, &mut out).unwrap();
+        field(&host.view(), &mut out).unwrap();
         out
     }
 

@@ -35,8 +35,8 @@ impl Application for Letter {
     }
 
     fn on_event(&mut self, event: Event, ctx: &mut AppContext<'_>) -> EventResult {
-        match event {
-            Event::Input(input) => match input.action {
+        if let Event::Input(input) = event {
+            match input.action {
                 Action::Confirm => ctx.launch(AppId("app")),
                 Action::Text(c) => {
                     self.value = c as u8;
@@ -44,8 +44,7 @@ impl Application for Letter {
                 }
                 Action::Up => ctx.save_state(),
                 _ => return EventResult::Ignored,
-            },
-            Event::Timer(_) | Event::Alarm => {}
+            }
         }
         EventResult::Handled
     }
