@@ -19,6 +19,6 @@ pub use event::{Action, Event, InputEvent, TimerId};
 pub use settings::{Brightness, RepeatSpeed, Settings};
 
 pub use astra_hal::{display, system, time::Timestamp};
-pub use astra_ui::{Ui, embedded_graphics, icon::Icon, theme, widgets};
+pub use astra_ui::{Ui, embedded_graphics, icon::Icon, text, theme, widgets};
 pub use core::time::Duration;
 pub use heapless;

@@ -70,8 +70,8 @@ pub trait Application {
     /// Static description. Must always return the same value.
     fn metadata(&self) -> AppMetadata;
 
-    /// Called when the application is opened. State left from a previous run
-    /// must be reset here.
+    /// Called when the application is opened. View state left from a previous
+    /// run must be reset here. User data may be kept in memory.
     fn on_start(&mut self, _ctx: &mut AppContext<'_>) -> Result<(), AppError> {
         Ok(())
     }

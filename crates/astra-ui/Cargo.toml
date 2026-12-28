@@ -13,3 +13,4 @@ workspace = true
 [dependencies]
 astra-hal.workspace = true
 embedded-graphics.workspace = true
+heapless.workspace = true

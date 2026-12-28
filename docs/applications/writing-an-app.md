@@ -105,6 +105,14 @@ Put logic into plain methods and test them directly. For behaviour in the
 system, use `simulator::Machine` as in `simulator/tests/system.rs`, and add a
 snapshot for the main screen.
 
+## Text input
+
+Keep the text in a `text::TextBuffer<N>`; it owns the cursor and returns an error
+when it is full. Draw it with `widgets::text_field` for one line that fits, or
+`widgets::text_area` for wrapped text. Call `widgets::scroll_to` after every
+change to keep the cursor visible. `apps/notes` shows all of it, including
+`widgets::dialog` for confirming a deletion.
+
 ## Rules of thumb
 
 - Check the main screen in all themes. Never use a fixed colour.

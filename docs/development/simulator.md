@@ -14,6 +14,8 @@ runner only feed it keys and time.
 - **Hardware is configured** with `--battery`, `--charging` and `--clock`.
   Passing `none` simulates missing hardware.
 
+In scripts, `type:` cannot contain spaces. Use the step `space` between words.
+
 ## Snapshot tests
 
 `simulator/tests/snapshots.rs` compares screens with

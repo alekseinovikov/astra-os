@@ -8,6 +8,7 @@ SDK, and everything runs in a desktop simulator first.
 | | |
 |---|---|
 | ![Launcher](docs/screenshots/launcher.png) | ![Calculator](docs/screenshots/calculator.png) |
+| ![Notes](docs/screenshots/notes.png) | ![Dialog](docs/screenshots/notes-delete.png) |
 | ![System Info](docs/screenshots/system-info.png) | ![Settings](docs/screenshots/settings.png) |
 | ![Paper theme](docs/screenshots/settings-paper.png) | ![Amber theme](docs/screenshots/launcher-amber.png) |
 
@@ -17,8 +18,8 @@ SDK, and everything runs in a desktop simulator first.
 on a physical device. See [project status](docs/project-status.md) and the
 [roadmap](docs/roadmap.md).
 
-Working today: launcher, calculator, System Info, Settings with three themes,
-application lifecycle, timers, key repeat, notifications, scripted headless runs,
+Working today: launcher, calculator, System Info, Notes, Settings with three
+themes, application lifecycle, timers, key repeat, notifications, scripted headless runs,
 screenshot tests.
 
 ## Quick start

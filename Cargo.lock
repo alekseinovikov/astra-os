@@ -29,6 +29,7 @@ version = "0.1.0"
 dependencies = [
  "app-calculator",
  "app-launcher",
+ "app-notes",
  "app-settings",
  "app-system-info",
  "astra-core",
@@ -44,6 +45,13 @@ dependencies = [
 
 [[package]]
 name = "app-launcher"
+version = "0.1.0"
+dependencies = [
+ "astra-sdk",
+]
+
+[[package]]
+name = "app-notes"
 version = "0.1.0"
 dependencies = [
  "astra-sdk",
@@ -95,6 +103,7 @@ version = "0.1.0"
 dependencies = [
  "astra-hal",
  "embedded-graphics",
+ "heapless",
 ]
 
 [[package]]

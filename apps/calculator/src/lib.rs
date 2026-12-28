@@ -9,7 +9,8 @@ use astra_sdk::{
     SystemView, Ui,
     embedded_graphics::{prelude::*, primitives::Rectangle},
     heapless::{Deque, String},
-    widgets::ActionHint,
+    text::TextBuffer,
+    widgets::{self, ActionHint},
 };
 use eval::{ANSWER, EvalError, evaluate};
 use format::format_number;
@@ -18,7 +19,7 @@ use format::format_number;
 const MAX_INPUT: usize = 32;
 const HISTORY: usize = 3;
 
-type Input = String<MAX_INPUT>;
+type Input = TextBuffer<MAX_INPUT>;
 
 static ICON: Icon = Icon([
     0x3FFC, 0x7FFE, 0x6006, 0x6006, 0x6006, 0x7FFE, 0x7FFE, 0x6DB6, 0x6DB6, 0x7FFE, 0x6DB6, 0x6DB6,
@@ -27,7 +28,7 @@ static ICON: Icon = Icon([
 
 #[derive(Debug, PartialEq)]
 struct Entry {
-    expression: Input,
+    expression: String<MAX_INPUT>,
     value: f64,
 }
 
@@ -54,33 +55,45 @@ impl Calculator {
         if let Some(Ok(_)) = self.outcome {
             self.input.clear();
             if matches!(c, '+' | '-' | '*' | '/') {
-                let _ = self.input.push(ANSWER);
+                let _ = self.input.insert(ANSWER);
             }
         }
         self.outcome = None;
         // A full line ignores further characters.
-        let _ = self.input.push(c);
+        let _ = self.input.insert(c);
     }
 
     fn confirm(&mut self) {
         if self.input.is_empty() || matches!(self.outcome, Some(Ok(_))) {
             return;
         }
-        let result = evaluate(&self.input, self.answer);
+        let result = evaluate(self.input.text(), self.answer);
         if let Ok(value) = result {
             self.answer = value;
             if self.history.is_full() {
                 self.history.pop_front();
             }
-            let expression = self.input.clone();
-            let _ = self.history.push_back(Entry { expression, value });
+            if let Ok(expression) = String::try_from(self.input.text()) {
+                let _ = self.history.push_back(Entry { expression, value });
+            }
         }
         self.outcome = Some(result);
     }
 
     fn backspace(&mut self) {
         self.outcome = None;
-        self.input.pop();
+        self.input.backspace();
+    }
+
+    fn delete(&mut self) {
+        self.outcome = None;
+        self.input.delete();
+    }
+
+    /// Moves the cursor. After a result this edits the expression again.
+    fn move_cursor(&mut self, step: fn(&mut Input) -> bool) {
+        self.outcome = None;
+        step(&mut self.input);
     }
 
     fn clear(&mut self) {
@@ -125,9 +138,12 @@ impl Application for Calculator {
         };
         match input.action {
             Action::Text('=') | Action::Confirm => self.confirm(),
-            Action::Text('c' | 'C') | Action::Delete => self.clear(),
+            Action::Text('c' | 'C') => self.clear(),
             Action::Text(c) => self.insert(c),
             Action::Backspace => self.backspace(),
+            Action::Delete => self.delete(),
+            Action::Left => self.move_cursor(Input::left),
+            Action::Right => self.move_cursor(Input::right),
             _ => return EventResult::Ignored,
         }
         EventResult::Handled
@@ -137,6 +153,7 @@ impl Application for Calculator {
         const {
             &[
                 ActionHint::new("ENTER", "Equals"),
+                ActionHint::new("ARROWS", "Edit"),
                 ActionHint::new("C", "Clear"),
                 ActionHint::new("ESC", "Close"),
             ]
@@ -184,21 +201,17 @@ impl Application for Calculator {
             colors.background,
         );
 
-        let expression = pretty(&self.input);
+        let expression = pretty(self.input.text());
         let input_y = panel_top + 10;
-        ui.text(
+        let editing = !matches!(self.outcome, Some(Ok(_)));
+        // `Ans` is wider on screen than in the buffer.
+        let cursor = pretty(self.input.before_cursor()).chars().count();
+        widgets::text_field(
+            ui,
             Point::new(left, input_y),
             &expression,
-            fonts.body,
-            colors.text,
+            editing.then_some(cursor),
         );
-        if !matches!(self.outcome, Some(Ok(_))) {
-            let x = left + expression.chars().count() as i32 * 6;
-            ui.fill(
-                Rectangle::new(Point::new(x, input_y), Size::new(2, 10)),
-                colors.accent,
-            );
-        }
 
         let result_y = panel_top + 32;
         match &self.outcome {
@@ -223,7 +236,7 @@ impl Application for Calculator {
                         fonts.large,
                         colors.text_dim,
                     );
-                } else if let Ok(value) = evaluate(&self.input, self.answer) {
+                } else if let Ok(value) = evaluate(self.input.text(), self.answer) {
                     ui.text_right(
                         Point::new(right, result_y),
                         &format_number(value),
@@ -251,6 +264,8 @@ mod tests {
             match c {
                 '=' => calc.confirm(),
                 '<' => calc.backspace(),
+                '[' => calc.move_cursor(Input::left),
+                ']' => calc.move_cursor(Input::right),
                 'c' => calc.clear(),
                 _ => calc.insert(c),
             }
@@ -267,7 +282,7 @@ mod tests {
     fn operators_continue_with_full_precision() {
         let mut calc = typed("1/3=");
         press(&mut calc, "*3");
-        assert_eq!(pretty(&calc.input), "Ans×3");
+        assert_eq!(pretty(calc.input.text()), "Ans×3");
         press(&mut calc, "=");
         assert_eq!(calc.outcome, Some(Ok(1.0)));
     }
@@ -275,7 +290,7 @@ mod tests {
     #[test]
     fn digits_start_a_new_expression_after_a_result() {
         let calc = typed("1+1=7");
-        assert_eq!(calc.input, "7");
+        assert_eq!(calc.input.text(), "7");
         assert_eq!(calc.outcome, None);
     }
 
@@ -288,9 +303,21 @@ mod tests {
     }
 
     #[test]
+    fn the_middle_of_an_expression_can_be_edited() {
+        let mut calc = typed("12+4[[3");
+        assert_eq!(calc.input.text(), "123+4");
+        calc.delete();
+        press(&mut calc, "*=");
+        assert_eq!(calc.outcome, Some(Ok(492.0)));
+        // Moving after a result returns to the expression.
+        press(&mut calc, "]<5=");
+        assert_eq!(calc.outcome, Some(Ok(615.0)));
+    }
+
+    #[test]
     fn clear_and_backspace() {
         let mut calc = typed("12<");
-        assert_eq!(calc.input, "1");
+        assert_eq!(calc.input.text(), "1");
         press(&mut calc, "c");
         assert!(calc.input.is_empty());
         press(&mut calc, "<=");
@@ -300,7 +327,7 @@ mod tests {
     #[test]
     fn input_and_history_are_bounded() {
         let mut calc = typed(&"9".repeat(100));
-        assert_eq!(calc.input.len(), MAX_INPUT);
+        assert_eq!(calc.input.text().len(), MAX_INPUT);
         for _ in 0..10 {
             press(&mut calc, "c1+1=");
         }
@@ -311,11 +338,11 @@ mod tests {
     fn the_longest_expression_is_displayed_completely() {
         let mut calc = typed("1=");
         press(&mut calc, &"/".repeat(100));
-        assert_eq!(pretty(&calc.input).chars().count(), MAX_INPUT + 2);
+        assert_eq!(pretty(calc.input.text()).chars().count(), MAX_INPUT + 2);
     }
 
     #[test]
     fn ignores_letters() {
-        assert_eq!(typed("1a2zq").input, "12");
+        assert_eq!(typed("1a2zq").input.text(), "12");
     }
 }

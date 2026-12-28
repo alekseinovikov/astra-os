@@ -17,9 +17,10 @@ application registration.
 
 ## v0.2 UI framework: in progress
 
-- [ ] Text input with cursor movement
+- [x] Text input with cursor movement: single line and word-wrapped
 - [x] Toggle, value selector and progress bar
-- [ ] Dialog
+- [x] Dialog
+- [x] Notes application, in memory only; calculator input with a cursor
 - [ ] Focus handling between widgets
 - [x] More themes (Paper, Amber) and switching at runtime
 - [x] Settings application: theme, brightness, key repeat; in memory only

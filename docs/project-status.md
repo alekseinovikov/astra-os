@@ -3,19 +3,21 @@
 Updated: 2026-12-28
 
 - **Last completed milestone:** v0.1, desktop simulator
-- **Current milestone:** v0.2, UI framework. Settings, themes, toggle, selector and
-  progress bar are done; text input, dialog and focus handling are open.
+- **Current milestone:** v0.2, UI framework. Settings, Notes, themes, text input,
+  dialog, toggle, selector and progress bar are done; focus handling is open.
 - **Hardware validation:** none. The device has not arrived.
 
 ## Works
 
-Launcher, calculator, System Info and Settings in the simulator, as a window and headless.
+Launcher, calculator, Notes, System Info and Settings in the simulator, as a window and headless.
 Behaviour is described in [architecture/overview.md](architecture/overview.md).
 
 ## Known limitations
 
 - No firmware. Latency, frame rate and memory on the device are unknown.
-- No persistent storage: settings return to their defaults on restart.
+- No persistent storage: settings return to their defaults and notes are lost on
+  restart. Notes says so when it is opened.
+- Notes holds 8 notes of 512 bytes. There is no selection, copy or undo.
 - Brightness is simulated by dimming the window. Screenshots ignore it, and the
   real backlight curve is unknown.
 - Interface text is Latin-1. Cyrillic fonts render, but the theme does not use
@@ -28,6 +30,11 @@ Behaviour is described in [architecture/overview.md](architecture/overview.md).
 
 ## Next task
 
-Add a text input widget with a cursor, and a dialog. Let a small Notes or timer
-application, or a reset confirmation in Settings, be their first user, so that
-the design follows a real need.
+Storage for applications (v0.3), with Notes and Settings as its first users:
+both already lose data that the user cares about. It needs an interface that
+covers memory, host files and later NVS or microSD, versioned formats and few
+flash writes.
+
+General focus handling between widgets, the last open item of v0.2, has no user
+yet. Every screen so far is a list, an editor or a dialog. Build it when an
+application needs a form.

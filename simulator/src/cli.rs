@@ -14,7 +14,8 @@ Options:
   --script STEPS     Run without a window, using virtual time. STEPS are
                      separated by spaces:
                        up down left right enter esc home menu tab
-                       backspace delete    press a key
+                       backspace delete space
+                                           press a key
                        type:TEXT           type text
                        wait:MS             advance virtual time
                        shot:PATH           save a PNG screenshot

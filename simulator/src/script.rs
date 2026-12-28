@@ -49,6 +49,7 @@ fn parse_step(word: &str) -> Result<Step, String> {
             "tab" => KeyCode::Tab,
             "backspace" => KeyCode::Backspace,
             "delete" => KeyCode::Delete,
+            "space" => KeyCode::Char(' '),
             _ => return Err(format!("unknown script step `{word}`")),
         }),
     };

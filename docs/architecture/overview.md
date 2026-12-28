@@ -92,8 +92,8 @@ Sizes on a 64-bit host; the 32-bit target is slightly smaller.
 |---|---|
 | Framebuffer | 64,800 |
 | Row hashes | 1,080 |
-| Runtime, including the state of all applications | 3,040 |
-| of which application state | 280 |
+| Runtime, including the state of all applications | 7,320 |
+| of which application state, mostly notes | 4,560 |
 
 The portable system does not use the heap. The budget for the device cannot be
 settled before v0.4: the ESP32-S3 has 512 KB of SRAM, but ESP-IDF, Wi-Fi, task

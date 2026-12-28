@@ -6,6 +6,7 @@
 
 pub mod framebuffer;
 pub mod icon;
+pub mod text;
 pub mod theme;
 mod ui;
 pub mod widgets;

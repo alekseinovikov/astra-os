@@ -6,6 +6,7 @@
 
 use app_calculator::Calculator;
 use app_launcher::Launcher;
+use app_notes::Notes;
 use app_settings::SettingsApp;
 use app_system_info::SystemInfo;
 use astra_core::AppRegistry;
@@ -16,21 +17,23 @@ use astra_sdk::Application;
 pub struct Bundle {
     launcher: Launcher,
     calculator: Calculator,
+    notes: Notes,
     system_info: SystemInfo,
     settings: SettingsApp,
 }
 
 impl AppRegistry for Bundle {
     fn len(&self) -> usize {
-        4
+        5
     }
 
     fn get(&self, index: usize) -> Option<&dyn Application> {
         Some(match index {
             0 => &self.launcher,
             1 => &self.calculator,
-            2 => &self.system_info,
-            3 => &self.settings,
+            2 => &self.notes,
+            3 => &self.system_info,
+            4 => &self.settings,
             _ => return None,
         })
     }
@@ -39,8 +42,9 @@ impl AppRegistry for Bundle {
         Some(match index {
             0 => &mut self.launcher,
             1 => &mut self.calculator,
-            2 => &mut self.system_info,
-            3 => &mut self.settings,
+            2 => &mut self.notes,
+            3 => &mut self.system_info,
+            4 => &mut self.settings,
             _ => return None,
         })
     }
@@ -63,6 +67,7 @@ mod tests {
     #[test]
     fn application_state_stays_small() {
         // All applications are resident, so this is permanent SRAM usage.
-        assert!(size_of::<Bundle>() <= 1024, "{}", size_of::<Bundle>());
+        // Most of it is the text of the notes.
+        assert!(size_of::<Bundle>() <= 5 * 1024, "{}", size_of::<Bundle>());
     }
 }

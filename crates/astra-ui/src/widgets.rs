@@ -8,7 +8,11 @@ use embedded_graphics::{
     primitives::{PrimitiveStyle, Rectangle},
 };
 
-use crate::{Ui, ui::text_width};
+use crate::{
+    Ui,
+    text::{TextBuffer, wrap},
+    ui::text_width,
+};
 
 /// Height of the status bar.
 pub const STATUS_BAR_HEIGHT: u32 = 13;
@@ -228,6 +232,101 @@ pub fn progress_bar(ui: &mut Ui<'_>, area: Rectangle, percent: u8) {
     );
 }
 
+/// Line height of [`text_area`].
+pub const TEXT_LINE_HEIGHT: u32 = 11;
+/// Space around the text in [`text_area`].
+const TEXT_MARGIN: u32 = 6;
+
+/// How many characters fit into one line of a [`text_area`] this wide.
+pub const fn text_columns(width: u32) -> usize {
+    // The body font is 6 pixels wide in every theme.
+    (width.saturating_sub(2 * TEXT_MARGIN) / 6) as usize
+}
+
+/// Draws a cursor in front of the character at `position`.
+fn text_cursor(ui: &mut Ui<'_>, position: Point) {
+    let color = ui.theme().colors.accent;
+    ui.fill(Rectangle::new(position, Size::new(2, 10)), color);
+}
+
+/// Draws one line of editable text that is known to fit. `cursor` is a column,
+/// or `None` while the text is not being edited.
+pub fn text_field(ui: &mut Ui<'_>, position: Point, text: &str, cursor: Option<usize>) {
+    let (color, font) = (ui.theme().colors.text, ui.theme().fonts.body);
+    ui.text(position, text, font, color);
+    if let Some(column) = cursor {
+        let advance = text_width(font, " ") as i32;
+        text_cursor(ui, position + Point::new(column as i32 * advance - 1, 0));
+    }
+}
+
+/// Draws word-wrapped, editable text starting at wrapped line `scroll`.
+/// Use [`scroll_to`] to keep the cursor visible.
+pub fn text_area<const N: usize>(ui: &mut Ui<'_>, buffer: &TextBuffer<N>, scroll: usize) {
+    let (area, color, font) = (ui.area(), ui.theme().colors.text, ui.theme().fonts.body);
+    let columns = text_columns(area.size.width);
+    let rows = visible_rows(area.size.height, TEXT_LINE_HEIGHT);
+    let origin = area.top_left + Point::new(TEXT_MARGIN as i32, 2);
+    let text = buffer.text();
+    for (row, line) in wrap(text, columns).skip(scroll).take(rows).enumerate() {
+        let position = origin + Point::new(0, row as i32 * TEXT_LINE_HEIGHT as i32);
+        ui.text(position, &text[line.start..line.end], font, color);
+    }
+    let (row, column) = buffer.position(columns);
+    if (scroll..scroll + rows).contains(&row) {
+        let x = column as i32 * text_width(font, " ") as i32 - 1;
+        let y = (row - scroll) as i32 * TEXT_LINE_HEIGHT as i32;
+        text_cursor(ui, origin + Point::new(x, y));
+    }
+}
+
+/// The scroll position closest to `scroll` that shows `row`.
+pub fn scroll_to(row: usize, scroll: usize, visible: usize) -> usize {
+    scroll.clamp((row + 1).saturating_sub(visible.max(1)), row)
+}
+
+/// Draws a question with two answers over the current area.
+pub fn dialog(ui: &mut Ui<'_>, title: &str, message: &str, answers: [&str; 2], selected: usize) {
+    let (area, colors, fonts) = (ui.area(), ui.theme().colors, ui.theme().fonts);
+    let size = Size::new(200, 70);
+    let panel = Rectangle::with_center(area.center(), size);
+    ui.fill(panel, colors.background);
+    let Ok(()) = panel
+        .into_styled(PrimitiveStyle::with_stroke(colors.accent, 1))
+        .draw(ui);
+    let origin = panel.top_left + Point::new(10, 7);
+    ui.text(origin, title, fonts.title, colors.text);
+    ui.text_ellipsis(
+        origin + Point::new(0, 17),
+        message,
+        size.width - 20,
+        fonts.body,
+        colors.text_dim,
+    );
+    for (index, answer) in answers.into_iter().enumerate() {
+        let button = Rectangle::new(
+            origin + Point::new(index as i32 * 92, 36),
+            Size::new(88, 18),
+        );
+        let color = if index == selected {
+            ui.fill(button, colors.accent);
+            colors.background
+        } else {
+            let Ok(()) = button
+                .into_styled(PrimitiveStyle::with_stroke(colors.text_dim, 1))
+                .draw(ui);
+            colors.text
+        };
+        let indent = (88 - text_width(fonts.body, answer) as i32) / 2;
+        ui.text(
+            button.top_left + Point::new(indent, 4),
+            answer,
+            fonts.body,
+            color,
+        );
+    }
+}
+
 /// Selection and scroll position of a list with fixed-height rows.
 ///
 /// The selection stops at both ends instead of wrapping around.
@@ -379,6 +478,15 @@ mod tests {
             drawn.push((index, selected));
         });
         assert_eq!(drawn, [(3, false), (4, false), (5, false), (6, true)]);
+    }
+
+    #[test]
+    fn scrolling_moves_only_as_far_as_needed() {
+        assert_eq!(scroll_to(3, 0, 5), 0);
+        assert_eq!(scroll_to(5, 0, 5), 1);
+        assert_eq!(scroll_to(2, 4, 5), 2);
+        assert_eq!(scroll_to(6, 4, 5), 4);
+        assert_eq!(scroll_to(3, 0, 0), 3);
     }
 
     #[test]

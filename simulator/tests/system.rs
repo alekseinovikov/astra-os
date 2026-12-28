@@ -21,8 +21,9 @@ fn every_application_opens_and_closes() {
     let home = machine.screen().pixels().to_vec();
     for (downs, id) in [
         (0, "astra.calculator"),
-        (1, "astra.system-info"),
-        (2, "astra.settings"),
+        (1, "astra.notes"),
+        (2, "astra.system-info"),
+        (3, "astra.settings"),
     ] {
         (0..downs).for_each(|_| machine.tap(KeyCode::Down));
         machine.tap(KeyCode::Enter);
@@ -31,6 +32,8 @@ fn every_application_opens_and_closes() {
         machine.tap(KeyCode::Escape);
         assert_eq!(active(&machine), "astra.launcher");
         (0..downs).for_each(|_| machine.tap(KeyCode::Up));
+        // Let notifications of the application expire.
+        machine.advance(Duration::from_secs(5));
         assert!(machine.screen().pixels() == home, "{id} left traces");
     }
 }
@@ -90,7 +93,7 @@ fn the_launcher_is_idle_and_system_info_updates_once_per_second() {
     assert_eq!(machine.runtime().next_deadline(), None);
     assert!(!machine.advance(Duration::from_secs(20)));
 
-    machine.tap(KeyCode::Down);
+    (0..2).for_each(|_| machine.tap(KeyCode::Down));
     machine.tap(KeyCode::Enter);
     let before = machine.screen().pixels().to_vec();
     assert!(!machine.advance(Duration::from_millis(900)));
@@ -124,7 +127,7 @@ fn missing_hardware_does_not_prevent_boot() {
         ..Config::default()
     };
     let mut machine = Machine::boot(config).unwrap();
-    machine.tap(KeyCode::Down);
+    (0..2).for_each(|_| machine.tap(KeyCode::Down));
     machine.tap(KeyCode::Enter);
     assert_eq!(active(&machine), "astra.system-info");
 }
@@ -143,7 +146,7 @@ fn a_theme_chosen_in_settings_applies_to_every_application() {
     machine.tap(KeyCode::Right);
     machine.tap(KeyCode::Escape);
     let paper = ThemeId::Paper.theme().colors;
-    assert_eq!(machine.screen().pixel(230, 120), Some(paper.background));
+    assert_eq!(machine.screen().pixel(230, 121), Some(paper.background));
     (0..3).for_each(|_| machine.tap(KeyCode::Up));
     machine.tap(KeyCode::Enter);
     assert_eq!(active(&machine), "astra.calculator");
@@ -168,4 +171,39 @@ fn key_repeat_can_be_turned_off() {
     machine.tap(KeyCode::Enter);
     machine.key(KeyCode::Up, Modifiers::default(), KeyPhase::Pressed);
     assert_eq!(machine.runtime().next_deadline(), None);
+}
+
+#[test]
+fn notes_survive_closing_the_application() {
+    let mut machine = boot();
+    machine.tap(KeyCode::Down);
+    machine.tap(KeyCode::Enter);
+    assert_eq!(active(&machine), "astra.notes");
+    machine.tap(KeyCode::Enter);
+    machine.type_text("Buy milk");
+    machine.tap(KeyCode::Escape);
+    assert_eq!(active(&machine), "astra.notes", "leaves the editor only");
+    machine.advance(Duration::from_secs(5));
+    let list = machine.screen().pixels().to_vec();
+
+    machine.tap(KeyCode::Escape);
+    assert_eq!(active(&machine), "astra.launcher");
+    machine.tap(KeyCode::Enter);
+    machine.tap(KeyCode::Down);
+    machine.advance(Duration::from_secs(5));
+    assert!(machine.screen().pixels() == list);
+}
+
+#[test]
+fn going_home_keeps_the_editor_open() {
+    let mut machine = boot();
+    machine.tap(KeyCode::Down);
+    machine.tap(KeyCode::Enter);
+    machine.tap(KeyCode::Enter);
+    machine.type_text("draft");
+    machine.advance(Duration::from_secs(5));
+    let editor = machine.screen().pixels().to_vec();
+    machine.tap(KeyCode::Home);
+    machine.tap(KeyCode::Enter);
+    assert!(machine.screen().pixels() == editor);
 }

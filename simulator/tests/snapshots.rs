@@ -87,25 +87,67 @@ fn system_info() {
         cpu: "test-cpu",
         ..Config::default()
     };
-    check("system-info", config, "down enter wait:3725000");
+    check("system-info", config, "down down enter wait:3725000");
 }
 
 #[test]
 fn settings() {
-    let steps = "down down enter down left left";
+    let steps = "down down down enter down left left";
     check("settings", Config::default(), steps);
 }
 
 #[test]
 fn settings_paper_theme() {
-    let steps = "down down enter right down down enter down right";
+    let steps = "down down down enter right down down enter down right";
     check("settings-paper", Config::default(), steps);
 }
 
 #[test]
 fn launcher_amber_theme() {
-    let steps = "down down enter right right esc";
+    let steps = "down down down enter right right esc";
     check("launcher-amber", Config::default(), steps);
+}
+
+#[test]
+fn calculator_editing() {
+    let steps = "enter type:1/3 enter type:*(4+5) left left left";
+    check("calculator-editing", Config::default(), steps);
+}
+
+const TWO_NOTES: &str = "down enter enter type:Shopping enter type:milk esc \
+                         up enter type:An-exceptionally-long-title-that-cannot-fit esc";
+
+#[test]
+fn notes_list() {
+    let steps = format!("{TWO_NOTES} wait:3000");
+    check("notes-list", Config::default(), &steps);
+}
+
+#[test]
+fn notes_warn_about_missing_storage() {
+    check("notes-empty", Config::default(), "down enter");
+}
+
+#[test]
+fn notes_editor() {
+    let words = "type:Astra space type:wraps space type:long space type:lines space \
+                 type:between space type:whole space type:words. enter enter type:Second space \
+                 type:paragraph up up left left wait:3000";
+    let steps = format!("down enter enter {words}");
+    check("notes-editor", Config::default(), &steps);
+}
+
+#[test]
+fn notes_editor_scrolls_to_the_cursor() {
+    let lines: String = (1..=14).map(|n| format!("type:line{n} enter ")).collect();
+    let steps = format!("down enter enter {lines} wait:3000");
+    check("notes-scrolled", Config::default(), &steps);
+}
+
+#[test]
+fn notes_delete_dialog() {
+    let steps = format!("{TWO_NOTES} backspace right wait:3000");
+    check("notes-delete", Config::default(), &steps);
 }
 
 #[test]
