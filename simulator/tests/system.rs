@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use astra_hal::input::{KeyCode, KeyPhase, Modifiers};
+use astra_mesh::{Delivery, Way};
 use astra_sdk::{AppState, theme::ThemeId};
 use simulator::{Config, Machine};
 
@@ -351,4 +352,78 @@ fn packets_arrive_on_their_own_only_if_asked_to() {
     };
     assert_eq!(packets(false), 0);
     assert_eq!(packets(true), 12);
+}
+
+/// Opens Mesh at the page for writing, after everybody was heard.
+fn mesh_to_write() -> Machine {
+    let mut machine = boot();
+    while machine.receive_next() {}
+    (0..3).for_each(|_| machine.tap(KeyCode::Down));
+    machine.tap(KeyCode::Enter);
+    assert_eq!(active(&machine), "astra.mesh");
+    machine.tap(KeyCode::Right);
+    // One of the messages was for the owner, and is confirmed.
+    machine.advance(Duration::from_secs(5));
+    assert_eq!(machine.transmitted().len(), 1);
+    machine
+}
+
+/// How far the latest message got.
+fn delivery(machine: &Machine) -> Delivery {
+    match machine.runtime().mesh().messages()[0].way {
+        Way::Sent { delivery, .. } => delivery,
+        ref way => panic!("{way:?}"),
+    }
+}
+
+#[test]
+fn a_message_reaches_whoever_is_there() {
+    // Mari answers and Peter does not.
+    for (row, attempts, end) in [(3, 1, Delivery::Delivered), (4, 3, Delivery::Failed)] {
+        let mut machine = mesh_to_write();
+        let before = machine.transmitted().len();
+        (0..row).for_each(|_| machine.tap(KeyCode::Down));
+        machine.tap(KeyCode::Enter);
+        machine.type_text("On my way");
+        machine.tap(KeyCode::Enter);
+        assert_eq!(delivery(&machine), Delivery::Sent);
+        assert_eq!(machine.runtime().mesh().messages()[0].text, "On my way");
+        machine.advance(Duration::from_secs(120));
+        assert_eq!(delivery(&machine), end);
+        assert_eq!(machine.transmitted().len() - before, attempts);
+    }
+}
+
+#[test]
+fn a_message_to_everybody_is_transmitted_once() {
+    let mut machine = mesh_to_write();
+    let before = machine.transmitted().len();
+    machine.tap(KeyCode::Enter);
+    machine.type_text("Hi");
+    machine.tap(KeyCode::Enter);
+    machine.advance(Duration::from_secs(120));
+    assert_eq!(delivery(&machine), Delivery::Sent);
+    assert_eq!(machine.transmitted().len() - before, 1);
+}
+
+#[test]
+fn a_message_to_the_owner_is_confirmed_without_asking() {
+    let mut machine = mesh_to_write();
+    let before = machine.transmitted().len();
+    let (frame, signal) = simulator::traffic::to_owner(2, "Are you there?");
+    machine.receive(&frame, signal);
+    machine.advance(Duration::from_secs(5));
+    assert_eq!(machine.transmitted().len() - before, 1);
+}
+
+#[test]
+fn the_test_channel_answers() {
+    let mut machine = mesh_to_write();
+    machine.tap(KeyCode::Down);
+    machine.tap(KeyCode::Enter);
+    machine.type_text("test");
+    machine.tap(KeyCode::Enter);
+    machine.advance(Duration::from_secs(10));
+    let answer = &machine.runtime().mesh().messages()[0];
+    assert!(answer.text.contains("pong"), "{answer:?}");
 }

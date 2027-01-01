@@ -10,6 +10,7 @@ use astra_hal::{
     system::PlatformInfo,
     time::Timestamp,
 };
+use astra_mesh::MeshLog;
 use astra_sdk::{
     Action, AppContext, AppId, AppMetadata, Application, Event, EventResult, Icon, SystemView, Ui,
     state::{StateError, StateReader, StateWriter},
@@ -128,7 +129,7 @@ fn boot(disk: Disk) -> System {
         simulated: true,
         version: "0",
     };
-    Runtime::boot(apps, disk, platform, Timestamp::BOOT).unwrap()
+    Runtime::boot(apps, disk, MeshLog::default(), platform, Timestamp::BOOT).unwrap()
 }
 
 fn tap(system: &mut System, code: KeyCode, ms: u64) {

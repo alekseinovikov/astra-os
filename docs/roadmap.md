@@ -55,8 +55,12 @@ application registration.
   - [x] MeshCore packets and the Mesh application, with an invented network
   - [x] Receiver driver for the SX1262, receives on the device
   - [x] Messages to the owner, with the keys and contacts of MeshCore
-  - [ ] Channels added in MeshCore
-  - [ ] Transmitting: rules for 868 MHz, antenna safety, confirmations, replies
+  - [x] Channels added in MeshCore or joined by name
+  - [x] Sending and confirming messages, in the simulator
+  - [x] Transmitting on the device: a node in #test answered
+  - [ ] Confirmations on the device, in both directions
+  - [ ] A chat for each person instead of one list
+  - [ ] Typing Cyrillic
 - v0.8 Background services
 - v0.9 Reliability
 - v1.0 Stable release

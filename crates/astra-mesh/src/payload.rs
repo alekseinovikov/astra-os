@@ -5,7 +5,9 @@ use aes::{
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use heapless::{String, Vec};
 use hmac::{Hmac, Mac};
-use sha2::{Digest, Sha256};
+use sha2::Sha256;
+
+use crate::channels::{ChannelId, Channels};
 
 pub(crate) const KEY: usize = 32;
 const SIGNATURE: usize = 64;
@@ -58,6 +60,19 @@ fn number(data: &mut &[u8]) -> Option<[u8; 4]> {
     Some(*number)
 }
 
+impl NodeKind {
+    /// Reads the number of MeshCore.
+    pub(crate) fn from_number(number: u8) -> Self {
+        match number {
+            1 => Self::Chat,
+            2 => Self::Repeater,
+            3 => Self::Room,
+            4 => Self::Sensor,
+            _ => Self::Other,
+        }
+    }
+}
+
 impl Advert {
     /// Reads and verifies the payload of an advert.
     pub fn parse(payload: &[u8]) -> Option<Self> {
@@ -95,43 +110,18 @@ impl Advert {
         Some(Self {
             key: *key,
             time: u32::from_le_bytes(*time),
-            kind: match flags & 0x0F {
-                1 => NodeKind::Chat,
-                2 => NodeKind::Repeater,
-                3 => NodeKind::Room,
-                4 => NodeKind::Sensor,
-                _ => NodeKind::Other,
-            },
+            kind: NodeKind::from_number(flags & 0x0F),
             position,
             name: clean(if flags & 0x80 != 0 { rest } else { &[] }),
         })
     }
 }
 
-/// A group that shares a key.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Channel {
-    /// Name shown to the user.
-    pub name: &'static str,
-    /// The shared key.
-    pub key: [u8; BLOCK],
-}
-
-/// The channel that every MeshCore device has. Its key is published in the FAQ of
-/// MeshCore, so everybody can read and write here.
-pub const PUBLIC: Channel = Channel {
-    name: "Public",
-    key: [
-        0x8B, 0x33, 0x87, 0xE9, 0xC5, 0xCD, 0xEA, 0x6A, 0xC9, 0xE5, 0xED, 0xBA, 0xA1, 0x15, 0xCD,
-        0x72,
-    ],
-};
-
 /// Who can read a message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Addressee {
-    /// Everybody: it was sent to the public channel.
-    Everybody,
+    /// Everybody who has the key of this channel.
+    Channel(ChannelId),
     /// Only the owner of this device.
     Owner,
 }
@@ -146,6 +136,8 @@ pub struct Message {
     /// Name of the sender, possibly empty. For a message to the owner it is the name
     /// of the contact whose key was used. In a channel anybody can claim any name.
     pub sender: String<32>,
+    /// Public key of the sender. Unknown in a channel.
+    pub key: Option<[u8; KEY]>,
     /// The text.
     pub text: String<172>,
 }
@@ -159,28 +151,30 @@ pub(crate) enum Unreadable {
     Damaged,
 }
 
-impl Channel {
+impl Channels {
     /// Decrypts the payload of a channel text.
     pub(crate) fn read(&self, payload: &[u8]) -> Result<Message, Unreadable> {
         let (hash, sealed) = payload.split_first().ok_or(Unreadable::Damaged)?;
-        // MeshCore pads the key with zeros.
-        let mut key = [0; KEY];
-        key[..BLOCK].copy_from_slice(&self.key);
-        if Sha256::digest(self.key)[0] != *hash {
-            return Err(Unreadable::NotForUs);
+        // One byte fits many channels. The code tells whether it is the right one.
+        for channel in self.all().iter().filter(|c| c.hash() == *hash) {
+            let plain = match open(channel.key(), sealed) {
+                Err(Unreadable::NotForUs) => continue,
+                result => result?,
+            };
+            let (time, text) = read_text(&plain)?;
+            let (sender, text) = match text.windows(2).position(|w| w == b": ") {
+                Some(end) => (&text[..end], &text[end + 2..]),
+                None => (&[][..], text),
+            };
+            return Ok(Message {
+                to: Addressee::Channel(channel.id()),
+                time,
+                key: None,
+                sender: clean(sender),
+                text: clean(text),
+            });
         }
-        let plain = open(&key, sealed)?;
-        let (time, text) = read_text(&plain)?;
-        let (sender, text) = match text.windows(2).position(|w| w == b": ") {
-            Some(end) => (&text[..end], &text[end + 2..]),
-            None => (&[][..], text),
-        };
-        Ok(Message {
-            to: Addressee::Everybody,
-            time,
-            sender: clean(sender),
-            text: clean(text),
-        })
+        Err(Unreadable::NotForUs)
     }
 }
 

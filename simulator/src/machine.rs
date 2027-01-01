@@ -10,7 +10,7 @@ use astra_hal::{
     system::{Battery, PlatformInfo, Radio, SystemStatus, TimeOfDay},
     time::Timestamp,
 };
-use astra_mesh::{Decoder, Signal};
+use astra_mesh::{Delivery, Frame, MeshLog, Signal, Station, Task};
 use astra_ui::{embedded_graphics::pixelcolor::Rgb565, framebuffer::FrameBuffer};
 
 use crate::{HostStorage, traffic};
@@ -51,6 +51,10 @@ impl Default for Config {
 
 /// Time between two packets that arrive on their own.
 const TRAFFIC_INTERVAL: Duration = Duration::from_secs(12);
+/// How often the radio is looked after while a message is on its way.
+const RADIO_INTERVAL: Duration = Duration::from_millis(100);
+/// How long an invented node takes to answer.
+const ANSWER_DELAY: Duration = Duration::from_millis(1200);
 
 /// An in-memory panel that receives only the rows the system sends.
 #[derive(Default)]
@@ -80,7 +84,11 @@ pub struct Machine {
     screen: Screen,
     config: Config,
     now: Timestamp,
-    decoder: Decoder,
+    station: Station,
+    /// Everything that was transmitted. It only gets as far as [`traffic::answer`].
+    transmitted: Vec<Frame>,
+    /// Packets that will arrive.
+    answers: Vec<(Timestamp, Vec<u8>, Signal)>,
     /// Number of the next packet of [`traffic`].
     packet: usize,
     next_packet: Option<Timestamp>,
@@ -101,7 +109,13 @@ impl Machine {
             version: env!("CARGO_PKG_VERSION"),
         };
         let now = Timestamp::BOOT;
-        let mut runtime = Runtime::boot(Bundle::default(), storage, platform, now)?;
+        let mut runtime = Runtime::boot(
+            Bundle::default(),
+            storage,
+            MeshLog::default(),
+            platform,
+            now,
+        )?;
         runtime.set_mesh_owner(traffic::OWNER.chars().collect());
         let mut machine = Self {
             runtime,
@@ -109,7 +123,9 @@ impl Machine {
             screen: Screen::default(),
             config,
             now,
-            decoder: traffic::decoder(),
+            station: Station::new(traffic::decoder(), traffic::RADIO),
+            transmitted: Vec::new(),
+            answers: Vec::new(),
             packet: 0,
             next_packet: config.traffic.then_some(now + TRAFFIC_INTERVAL),
         };
@@ -166,7 +182,14 @@ impl Machine {
         let target = self.now + duration;
         let mut redrawn = false;
         loop {
-            let deadlines = [self.runtime.next_deadline(), self.next_packet];
+            let radio = (!self.station.is_idle()).then(|| self.now + RADIO_INTERVAL);
+            let answer = self.answers.iter().map(|(time, ..)| *time).min();
+            let deadlines = [
+                self.runtime.next_deadline(),
+                self.next_packet,
+                radio,
+                answer,
+            ];
             let Some(deadline) = deadlines
                 .into_iter()
                 .flatten()
@@ -180,6 +203,10 @@ impl Machine {
                 let more = self.receive_next();
                 self.next_packet = more.then_some(self.now + TRAFFIC_INTERVAL);
             }
+            if let Some(i) = self.answers.iter().position(|(time, ..)| *time <= self.now) {
+                let (_, frame, signal) = self.answers.remove(i);
+                self.receive(&frame, signal);
+            }
             redrawn |= self.step();
         }
         self.now = target;
@@ -189,7 +216,7 @@ impl Machine {
     /// Receives a frame, if there is a radio.
     pub fn receive(&mut self, frame: &[u8], signal: Signal) {
         if self.config.radio.is_some() {
-            let received = self.decoder.decode(frame, signal);
+            let received = self.station.receive(frame, signal, self.now);
             self.runtime.receive(received, self.now);
             self.step();
         }
@@ -205,6 +232,11 @@ impl Machine {
         true
     }
 
+    /// Everything that was transmitted since the start.
+    pub fn transmitted(&self) -> &[Frame] {
+        &self.transmitted
+    }
+
     /// Cuts the power without a shutdown and returns the storage.
     pub fn power_off(self) -> HostStorage {
         self.runtime.into_storage()
@@ -213,6 +245,35 @@ impl Machine {
     /// Shuts the system down and saves everything.
     pub fn shutdown(&mut self) {
         self.runtime.shutdown();
+    }
+
+    /// Does what the radio thread does on a device. Transmitting takes no time here.
+    fn run_radio(&mut self) {
+        self.station.set_radio(self.config.radio.is_some());
+        if let Some(joined) = self.runtime.take_joined() {
+            self.station.decoder.channels.set_joined(&joined);
+        }
+        while let Some(message) = self.runtime.take_outgoing() {
+            let id = message.id;
+            if !self.station.send(message, self.now) {
+                self.runtime.set_delivery(id, Delivery::Failed);
+            }
+        }
+        while let Some(task) = self.station.poll(self.now) {
+            let report = match task {
+                Task::Report(id, delivery) => Some((id, delivery)),
+                Task::Transmit(frame) => {
+                    if let Some((answer, signal)) = traffic::answer(&frame) {
+                        self.answers.push((self.now + ANSWER_DELAY, answer, signal));
+                    }
+                    self.transmitted.push(frame);
+                    self.station.transmitted(true, self.now)
+                }
+            };
+            if let Some((id, delivery)) = report {
+                self.runtime.set_delivery(id, delivery);
+            }
+        }
     }
 
     fn step(&mut self) -> bool {
@@ -224,6 +285,7 @@ impl Machine {
             radio: self.config.radio,
         });
         self.runtime.tick(self.now);
+        self.run_radio();
         let Ok(redrawn) = self.runtime.render(&mut self.compositor, &mut self.screen);
         redrawn
     }

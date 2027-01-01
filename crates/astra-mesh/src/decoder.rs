@@ -1,10 +1,13 @@
-use heapless::Vec;
+use heapless::{String, Vec};
 use sha2::{Digest, Sha256};
 
 use crate::{
+    Frame, Recipient,
+    channels::Channels,
+    compose::{channel_text, code_after_path},
     direct::{Contact, Identity, Owner},
     packet::{Kind, Packet},
-    payload::{Advert, Message, NodeKind, PUBLIC, Unreadable},
+    payload::{Advert, Message, NodeKind, Unreadable},
 };
 
 /// How well a packet was received.
@@ -24,6 +27,8 @@ pub enum Content {
     Node(Advert),
     /// Somebody wrote to the public channel or to the owner.
     Message(Message),
+    /// Somebody confirmed the message with this code.
+    Confirmed([u8; 4]),
     /// The same packet as before, passed on by another node.
     Repeated,
     /// A valid packet that is not for us, or that nothing here can show.
@@ -56,6 +61,10 @@ pub struct Decoder {
     seen: [u64; REMEMBERED],
     next: usize,
     owner: Option<Owner>,
+    /// Channels whose messages can be read.
+    pub channels: Channels,
+    /// Confirmation of the latest message to the owner.
+    reply: Option<Frame>,
 }
 
 impl Default for Decoder {
@@ -66,19 +75,24 @@ impl Default for Decoder {
 
 impl Decoder {
     /// A decoder that has not heard anything.
-    pub const fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             seen: [0; REMEMBERED],
             next: 0,
             owner: None,
+            channels: Channels::default(),
+            reply: None,
         }
     }
 
     /// From now on, messages to this node can be read if their sender is known.
     /// Forgets the contacts of the identity before.
-    pub fn set_identity(&mut self, identity: Identity) {
+    ///
+    /// `name` is what others see in channels.
+    pub fn set_identity(&mut self, identity: Identity, name: String<32>) {
         self.owner = Some(Owner {
             identity,
+            name,
             contacts: Vec::new(),
         });
     }
@@ -98,6 +112,47 @@ impl Decoder {
         }
     }
 
+    /// The confirmation for the message that was decoded last, if its sender expects
+    /// one. Whoever takes it has to send it soon.
+    pub fn take_reply(&mut self) -> Option<Frame> {
+        self.reply.take()
+    }
+
+    /// Builds a message, and for a contact the code that will confirm it. `None`
+    /// without an identity, for an unknown contact, or if the text is empty or too long.
+    pub fn compose(
+        &mut self,
+        to: Recipient,
+        time: u32,
+        attempt: u8,
+        text: &str,
+    ) -> Option<(Frame, Option<[u8; 4]>)> {
+        let owner = self.owner.as_ref()?;
+        let (frame, code) = match to {
+            Recipient::Channel(id) => {
+                let channel = self.channels.get(id)?;
+                (channel_text(channel, &owner.name, time, text)?, None)
+            }
+            Recipient::Contact(key) => {
+                let contact = owner.contacts.iter().find(|c| c.key == key)?;
+                if contact.kind != NodeKind::Chat {
+                    return None;
+                }
+                let (frame, code) = owner.text(&contact.key, time, attempt, text)?;
+                (frame, Some(code))
+            }
+        };
+        self.remember(&frame);
+        Some((frame, code))
+    }
+
+    /// Other nodes will pass on what we send. It is nothing new then.
+    fn remember(&mut self, frame: &Frame) {
+        if let Some(packet) = Packet::parse(frame) {
+            self.is_repeated(&packet);
+        }
+    }
+
     /// Contacts whose messages can be read.
     pub fn contacts(&self) -> &[Contact] {
         self.owner.as_ref().map_or(&[], |o| &o.contacts)
@@ -105,6 +160,7 @@ impl Decoder {
 
     /// Reads one frame from the radio.
     pub fn decode(&mut self, frame: &[u8], signal: Signal) -> Received {
+        self.reply = None;
         let packet = Packet::parse(frame);
         Received {
             signal,
@@ -125,18 +181,36 @@ impl Decoder {
                         self.add_contact(Contact {
                             key: advert.key,
                             name: advert.name.clone(),
+                            kind: advert.kind,
                         });
                     }
                     Content::Node(advert)
                 }
                 None => Content::Invalid,
             },
-            Kind::ChannelText => match PUBLIC.read(packet.payload) {
+            Kind::ChannelText => match self.channels.read(packet.payload) {
                 Ok(message) => Content::Message(message),
                 Err(Unreadable::NotForUs) => Content::Other(packet.kind),
                 Err(Unreadable::Damaged) => Content::Invalid,
             },
             Kind::DirectText => self.direct(packet),
+            Kind::Ack => packet
+                .payload
+                .first_chunk()
+                .map_or(Content::Invalid, |code| Content::Confirmed(*code)),
+            // An acknowledgement in several copies: the kind, then as above.
+            Kind::Other(10) if packet.payload[0] & 0x0F == 3 => packet.payload[1..]
+                .first_chunk()
+                .map_or(Content::Invalid, |code| Content::Confirmed(*code)),
+            Kind::Path => {
+                let opened = self.owner.as_ref().map(|o| o.open(packet.payload));
+                match opened {
+                    Some(Ok((_, plain))) => code_after_path(&plain)
+                        .map_or(Content::Other(packet.kind), Content::Confirmed),
+                    Some(Err(Unreadable::Damaged)) => Content::Invalid,
+                    _ => Content::Other(packet.kind),
+                }
+            }
             _ => Content::Other(packet.kind),
         }
     }
@@ -144,9 +218,21 @@ impl Decoder {
     fn direct(&mut self, packet: &Packet<'_>) -> Content {
         let result = self.owner.as_ref().map(|o| o.read(packet.payload));
         match result {
-            Some(Ok((sender, message))) => {
-                // Nothing here confirms a message, so its sender tries again. Then
-                // the number of the attempt differs, and all of the encrypted text.
+            Some(Ok(opened)) => {
+                let (sender, message) = (opened.sender, opened.message);
+                // Also when it is not new: then the first confirmation got lost.
+                if let Some((code, attempt)) = opened.confirmation {
+                    // Different for every packet, which is all that is needed.
+                    let random = packet.payload[2] ^ packet.path_length;
+                    let owner = self.owner.as_ref();
+                    self.reply =
+                        owner.and_then(|o| o.confirm(packet, &sender, code, attempt, random));
+                    if let Some(reply) = self.reply.clone() {
+                        self.remember(&reply);
+                    }
+                }
+                // If the sender tries again, the number of the attempt differs, and
+                // so does all of the encrypted text.
                 let digest = Sha256::new()
                     .chain_update(sender)
                     .chain_update(message.time.to_le_bytes())
@@ -170,6 +256,7 @@ impl Decoder {
             Kind::ChannelText => 5,
             Kind::DirectText => 2,
             Kind::Ack => 3,
+            Kind::Path => 8,
             Kind::Other(kind) => kind,
         };
         let digest = Sha256::new()
@@ -194,7 +281,7 @@ impl Decoder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{NodeKind, Position};
+    use crate::{Channel, NodeKind, Position};
 
     /// All packets here were recorded from real networks. They are examples and
     /// tests of <https://github.com/michaelhart/meshcore-decoder> (MIT).
@@ -264,9 +351,8 @@ mod tests {
     /// Two more recordings, with the texts that the other decoder reads in them.
     #[test]
     fn reads_the_same_as_another_decoder() {
-        let mut bot = PUBLIC;
-        // The key of a channel whose name starts with # is made from the name.
-        bot.key.copy_from_slice(&Sha256::digest("#bot")[..16]);
+        let mut bot = Channels::default();
+        assert!(bot.add(Channel::from_hashtag("bot").unwrap()));
         for (frame, hops, sender, text) in [
             (
                 "15833fa002860ccae0eed9ca78b9ab0775d477c1f6490a398bf4edc75240",

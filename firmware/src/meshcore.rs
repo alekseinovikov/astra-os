@@ -6,7 +6,7 @@
 
 use std::{ffi::CStr, fs, io};
 
-use astra_mesh::{Contact, Decoder, Identity, owner_name};
+use astra_mesh::{Channel, Contact, Identity, Station, contact_time, owner_name};
 use esp_idf_svc::sys::{
     EspError, esp, esp_vfs_spiffs_conf_t, esp_vfs_spiffs_register, esp_vfs_spiffs_unregister,
 };
@@ -43,9 +43,9 @@ impl Drop for Mounted {
     }
 }
 
-/// Lets the decoder read messages to the owner. Returns the name of the owner,
+/// Lets the station act for the owner. Returns the name of the owner,
 /// possibly empty, or `None` if there are no keys.
-pub fn load(decoder: &mut Decoder) -> Option<String<32>> {
+pub fn load(station: &mut Station) -> Option<String<32>> {
     let _mounted = match Mounted::new() {
         Ok(mounted) => mounted,
         Err(error) => {
@@ -66,20 +66,38 @@ pub fn load(decoder: &mut Decoder) -> Option<String<32>> {
         log::error!("the keys of MeshCore are damaged");
         return None;
     };
-    decoder.set_identity(identity);
+    let name = read("prefs.json").ok().and_then(|p| owner_name(&p));
+    let name = name.unwrap_or_default();
+    let decoder = &mut station.decoder;
+    decoder.set_identity(identity, name.clone());
 
     match read("contacts3") {
         Ok(contacts) => {
             let (entries, _) = contacts.as_chunks::<{ Contact::FILE_ENTRY }>();
+            // The phone sets the clock of MeshCore, so this time has passed.
+            let past = entries.iter().map(contact_time).max();
             let read = entries.iter().filter_map(Contact::from_meshcore);
             let left_out = read.filter(|c| !decoder.add_contact(c.clone())).count();
             let known = decoder.contacts().len();
+            station.set_past(past.unwrap_or(0));
             log::info!("MeshCore: keys and {known} contacts, {left_out} left out");
         }
         Err(error) => log::warn!("no contacts of MeshCore: {error}"),
     }
-    let name = read("prefs.json").ok().and_then(|p| owner_name(&p));
-    Some(name.unwrap_or_default())
+    match read("channels2") {
+        Ok(file) => {
+            let (entries, _) = file.as_chunks::<{ Channel::FILE_ENTRY }>();
+            let channels = &mut station.decoder.channels;
+            let mut left_out = 0;
+            for channel in entries.iter().filter_map(Channel::from_meshcore) {
+                left_out += usize::from(!channels.add(channel));
+            }
+            let known = channels.all().len();
+            log::info!("MeshCore: {known} channels with #test, {left_out} left out");
+        }
+        Err(error) => log::warn!("no channels of MeshCore: {error}"),
+    }
+    Some(name)
 }
 
 fn read(name: &str) -> io::Result<Vec<u8>> {

@@ -5,10 +5,10 @@
 
 use aes::{
     Aes128,
-    cipher::{BlockCipherEncrypt, KeyInit},
+    cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit},
 };
 use astra_hal::system::Radio;
-use astra_mesh::{Decoder, Identity, MAX_FRAME, PUBLIC, Signal};
+use astra_mesh::{Decoder, Identity, MAX_FRAME, PUBLIC_KEY, Signal};
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256, Sha512};
@@ -90,7 +90,7 @@ pub fn decoder() -> Decoder {
     let file = [&public[..], &private].concat();
     let mut decoder = Decoder::new();
     if let Some(identity) = Identity::from_meshcore(&file) {
-        decoder.set_identity(identity);
+        decoder.set_identity(identity, OWNER.chars().collect());
     }
     decoder
 }
@@ -150,30 +150,110 @@ fn advert(node: u8, time: u32, kind: u8, name: &str, place: Option<(i32, i32)>) 
 
 fn channel_text(time: u32, text: &str) -> Vec<u8> {
     let mut key = [0; 32];
-    key[..16].copy_from_slice(&PUBLIC.key);
-    let hash = Sha256::digest(PUBLIC.key)[0];
-    [vec![hash], seal(&key, time, text)].concat()
+    key[..16].copy_from_slice(&PUBLIC_KEY);
+    let hash = Sha256::digest(PUBLIC_KEY)[0];
+    [vec![hash], seal_text(&key, time, 0, text)].concat()
+}
+
+/// A node in the channel #test that answers "test", as real ones do.
+fn pong(frame: &[u8]) -> Option<(Vec<u8>, Signal)> {
+    let mut key = [0; 32];
+    key[..16].copy_from_slice(&Sha256::digest("#test")[..16]);
+    let hash = Sha256::digest(&key[..16])[0];
+    let [0x15, 0, to, code_1, code_2, sealed @ ..] = frame else {
+        return None;
+    };
+    let plain = unseal(&key, [*code_1, *code_2], sealed).filter(|_| *to == hash)?;
+    let (time, text) = plain.split_first_chunk::<4>()?;
+    let text = String::from_utf8_lossy(text.get(1..)?);
+    let (name, text) = text.trim_end_matches('\0').split_once(": ")?;
+    if !text.eq_ignore_ascii_case("test") {
+        return None;
+    }
+    let answer = format!("Echo: @[{name}] pong, 2 hops");
+    let time = u32::from_le_bytes(*time) + 1;
+    let payload = [vec![hash], seal_text(&key, time, 0, &answer)].concat();
+    let signal = Signal {
+        rssi: -104,
+        snr_quarters: 9,
+    };
+    Some((self::frame(5, 2, &payload), signal))
+}
+
+/// Checks the code and decrypts the content.
+fn unseal(key: &[u8; 32], code: [u8; 2], sealed: &[u8]) -> Option<Vec<u8>> {
+    let mut plain = sealed.to_vec();
+    let aes = Aes128::new(key.first_chunk::<16>()?.into());
+    for block in plain.as_chunks_mut::<16>().0 {
+        aes.decrypt_block(block.into());
+    }
+    (seal(key, &plain)[..2] == code).then_some(plain)
+}
+
+/// What the invented network answers to a packet from the owner. Mari confirms
+/// messages, and somebody answers in #test. Everything else stays without an answer.
+///
+/// This is written from the documentation of MeshCore and shares no code with the
+/// system, so that it can find mistakes there.
+pub fn answer(frame: &[u8]) -> Option<(Vec<u8>, Signal)> {
+    const MARI: u8 = 2;
+    let (mari, owner) = (keys(MARI).0, keys(OWNER_NODE).0);
+    let sealed = match frame {
+        [0x09, 0, to, from, _, _, sealed @ ..] if (*to, *from) == (mari[0], owner[0]) => sealed,
+        _ => return pong(frame),
+    };
+    let shared = shared_key(MARI, OWNER_NODE);
+    let mut plain = unseal(&shared, [frame[4], frame[5]], sealed)?;
+    let end = plain.iter().skip(5).position(|b| *b == 0);
+    plain.truncate(end.map_or(plain.len(), |end| end + 5));
+    let code = Sha256::digest([&plain[..], &owner].concat());
+    // A path of one node, and then the confirmation with two more bytes.
+    let content = [&[1, 7, 3][..], &code[..4], &[plain[4], 0x42]].concat();
+    let payload = [&[owner[0], mari[0]][..], &seal(&shared, &content)].concat();
+    let signal = Signal {
+        rssi: -98,
+        snr_quarters: 18,
+    };
+    Some((self::frame(8, 1, &payload), signal))
+}
+
+/// A new message to the owner from the node with this number.
+pub fn to_owner(sender: u8, text: &str) -> (Vec<u8>, Signal) {
+    let time = TIME + TRAFFIC.len() as u32 * 60;
+    let signal = Signal {
+        rssi: -98,
+        snr_quarters: 18,
+    };
+    (frame(2, 1, &direct_text(sender, time, text)), signal)
 }
 
 fn direct_text(sender: u8, time: u32, text: &str) -> Vec<u8> {
-    let (from, private) = keys(sender);
-    let (to, _) = keys(OWNER_NODE);
+    let (from, to) = (keys(sender).0, keys(OWNER_NODE).0);
+    let shared = shared_key(sender, OWNER_NODE);
+    [vec![to[0], from[0]], seal_text(&shared, time, 0, text)].concat()
+}
+
+/// The key that only these two nodes can calculate.
+fn shared_key(one: u8, other: u8) -> [u8; 32] {
+    let (_, private) = keys(one);
+    let (to, _) = keys(other);
     let mut half = [0; 32];
     half.copy_from_slice(&private[..32]);
     // The key of an invented node is always valid.
-    let shared = VerifyingKey::from_bytes(&to)
+    VerifyingKey::from_bytes(&to)
         .map(|k| k.to_montgomery().mul_clamped(half).to_bytes())
-        .unwrap_or_default();
-    [vec![to[0], from[0]], seal(&shared, time, text)].concat()
+        .unwrap_or_default()
 }
 
 /// A code of two bytes and the encrypted text.
-fn seal(key: &[u8; 32], time: u32, text: &str) -> Vec<u8> {
-    seal_attempt(key, time, 0, text)
+fn seal_text(key: &[u8; 32], time: u32, attempt: u8, text: &str) -> Vec<u8> {
+    let plain = [&time.to_le_bytes()[..], &[attempt], text.as_bytes()].concat();
+    seal(key, &plain)
 }
 
-fn seal_attempt(key: &[u8; 32], time: u32, attempt: u8, text: &str) -> Vec<u8> {
-    let mut plain = [&time.to_le_bytes()[..], &[attempt], text.as_bytes()].concat();
+/// A code of two bytes and the encrypted content.
+fn seal(key: &[u8; 32], plain: &[u8]) -> Vec<u8> {
+    let mut plain = plain.to_vec();
     plain.resize(plain.len().next_multiple_of(16), 0);
     let mut aes_key = [0; 16];
     aes_key.copy_from_slice(&key[..16]);
@@ -194,7 +274,7 @@ fn seal_attempt(key: &[u8; 32], time: u32, attempt: u8, text: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use astra_mesh::{Addressee, Content, Kind};
+    use astra_mesh::{Addressee, Channel, Content, Kind};
 
     #[test]
     fn the_system_can_read_the_invented_packets() {
@@ -207,7 +287,8 @@ mod tests {
                     node.name == *name && node.position.map(|p| (p.latitude, p.longitude)) == *place
                 }
                 (Item::Text(text), Content::Message(m)) => {
-                    m.to == Addressee::Everybody && format!("{}: {}", m.sender, m.text) == *text
+                    m.to == Addressee::Channel(Channel::public().id())
+                        && format!("{}: {}", m.sender, m.text) == *text
                 }
                 (Item::ToOwner(_, text), Content::Message(m)) => {
                     (m.to, &*m.sender, &*m.text) == (Addressee::Owner, "Mari", *text)
@@ -244,17 +325,14 @@ mod tests {
             Content::Message(_)
         ));
         // The second attempt to send it looks different.
-        let (from, private) = keys(2);
-        let mut half = [0; 32];
-        half.copy_from_slice(&private[..32]);
-        let to = VerifyingKey::from_bytes(&keys(OWNER_NODE).0).unwrap();
-        let shared = to.to_montgomery().mul_clamped(half).to_bytes();
+        let (from, to) = (keys(2).0, keys(OWNER_NODE).0);
+        let shared = shared_key(2, OWNER_NODE);
         let Item::ToOwner(_, text) = TRAFFIC[10].0 else {
             panic!("packet 10 has changed");
         };
         let time = TIME + 10 * 60;
-        let again = seal_attempt(&shared, time, 1, text);
-        let again = frame(2, 1, &[vec![to.to_bytes()[0], from[0]], again].concat());
+        let again = seal_text(&shared, time, 1, text);
+        let again = frame(2, 1, &[vec![to[0], from[0]], again].concat());
         assert_ne!(again, first);
         assert_eq!(decoder.decode(&again, signal).content, Content::Repeated);
     }

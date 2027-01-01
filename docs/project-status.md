@@ -1,6 +1,6 @@
 # Project status
 
-Updated: 2026-12-30
+Updated: 2027-01-01
 
 - **Last completed milestone:** v0.3, application SDK, reviewed on six
   applications and with an example. v0.1 is complete as well.
@@ -16,10 +16,19 @@ Updated: 2026-12-30
 Launcher, calculator, Notes, Clock, Mesh, System Info and Settings in the simulator, as
 a window and headless. Clock has a stopwatch and a countdown that also ends in the
 background. Mesh shows messages and nodes of a MeshCore network, in the simulator an invented one.
-On the device the radio received its first three packets on 2026-12-30, at -93 and
--94 dBm. How they look in Mesh has not been checked there yet. The firmware also reads the keys
-and contacts that MeshCore left in the flash, on the device too. See [ADR 12](adr/0012-mesh-receiver.md) and
-[ADR 13](adr/0013-radio-driver.md).
+On the device it receives real packets since 2026-12-30, and messages to the owner can
+be read there with the keys and contacts that MeshCore left in the flash. See
+[ADR 12](adr/0012-mesh-receiver.md) and [ADR 13](adr/0013-radio-driver.md).
+
+Mesh can also write to people and in channels, and confirms messages to the owner.
+Channels are joined by name, and those of MeshCore are read from the flash, see
+[ADR 15](adr/0015-channels.md).
+**The device can be heard:** on 2027-01-01 it wrote "test" in the channel #test, and
+another node answered with "pong". Confirmations were tested in the simulator only. One
+message to a person was transmitted three times and not confirmed, and it is not known
+whether the other device was on.
+See [ADR 14](adr/0014-sending.md).
+
 Behaviour is described in [architecture/overview.md](architecture/overview.md).
 
 The same system runs as ESP32-S3 firmware in QEMU, with a virtual panel, keys
@@ -44,8 +53,9 @@ check the drivers one at a time.
 - Notes holds 8 notes of 512 bytes. There is no selection, copy or undo.
 - Brightness is simulated by dimming the window. Screenshots ignore it, and the
   real backlight curve is unknown.
-- Mesh can only listen, so senders see messages to the owner as not delivered. It
-  reads no channel but the public one, and forgets everything heard on restart.
+- Mesh shows all messages in one list, and
+  forgets everything heard and sent on restart. The time in sent messages is estimated.
+- Cyrillic can be read but not typed.
 - The font draws `×` almost like the letter `x`.
 - The calculator uses binary floating point, rounded to 12 digits for display.
 - System Info cannot report the heap in the simulator and says so.
@@ -54,5 +64,6 @@ check the drivers one at a time.
 
 ## Next task
 
-Listen with the device, with the antenna attached.
+A chat for each person and channel. When somebody is there to help, check on the device
+that messages in both directions are confirmed.
 Also open: focus handling between widgets, the last item of v0.2.

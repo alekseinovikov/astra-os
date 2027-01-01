@@ -1,6 +1,7 @@
 # ADR 13: Radio driver and the owner's MeshCore keys
 
-Status: accepted. 2026-12-30
+Status: accepted. 2026-12-30. Transmitting was added later, see
+[ADR 14](0014-sending.md).
 
 ## Context
 
@@ -13,7 +14,7 @@ device.
 - **Own driver** for the SX1262, `radio.rs` in `crates/astra-cardputer`, about 20
   commands. `lora-phy` and `sx126x` had no release for more than two years, and both can
   transmit.
-- **It must not transmit.** The commands for it do not exist in the driver, and a test
+- **It must not transmit** (until ADR 14). The commands for it do not exist in the driver, and a test
   fails if one is ever sent to the chip. This was not enough: on 2026-12-30 the first
   version read answers with `Operation::Read`, which leaves open what is sent meanwhile,
   while the chip expects zeros. On the device the chip then reported the mode for
@@ -37,10 +38,10 @@ device.
 
 - The key is unencrypted in flash, as it was with MeshCore. Whoever has the device can
   read it.
-- **Nobody is told that a message arrived.** The sender sees it as not delivered and
+- **Nobody is told that a message arrived** (until ADR 14). The sender sees it as not delivered and
   tries again. These copies are recognised by sender, time and text.
 - A message can be read only if the sender is a contact or was heard since the start.
   New contacts are forgotten on restart. There is room for 128.
 - Flashing MeshCore again finds its files unchanged. Other firmware may erase them, and
   then messages to the owner cannot be read any more.
-- Channels that were added in MeshCore are not read yet, only the public one.
+- Channels that were added in MeshCore are read since [ADR 15](0015-channels.md).

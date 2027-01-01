@@ -138,9 +138,9 @@ There are no dedicated arrow, Escape, Home or Menu keys. The driver in
   `variants/esp32s3/m5stack_cardputer_adv`. The start-up order follows RadioLib
   (`SX126x.cpp`) and MeshCore (`CustomSX1262.h`).
 - GNSS (ATGM336H) sends NMEA 0183 at 115200 baud, 8N1 [C].
-- Before any transmission code: check the current Estonian and EU rules for the
-  868 MHz band (power, duty cycle, channels) and make the region an explicit
-  setting. This has **not** been researched yet.
+- Rules for transmitting: 869.4 to 869.65 MHz, at most 500 mW e.r.p. and 10 % duty
+  cycle in Estonia, without a permit. Sources and limits used here are in
+  [ADR 14](../adr/0014-sending.md). The firmware supports only this band.
 
 ## Before flashing anything
 

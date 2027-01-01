@@ -16,7 +16,7 @@ pub mod state;
 pub mod testing;
 
 pub use app::{AppEntry, AppError, AppId, AppMetadata, AppState, Application, EventResult};
-pub use context::{AppContext, SystemView, TimerError};
+pub use context::{AppContext, JoinError, SendError, SystemView, TimerError};
 pub use event::{Event, InputEvent, TimerId};
 pub use settings::{Brightness, RepeatSpeed, Settings};
 

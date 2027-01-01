@@ -5,11 +5,11 @@ use astra_hal::{
     time::Timestamp,
 };
 
-use astra_mesh::MeshLog;
+use astra_mesh::{Channel, ChannelId, MAX_CHANNELS, MAX_JOINED, MAX_TEXT, MeshLog, Recipient};
 
 use crate::{
     AppEntry, AppId, Settings, TimerId,
-    host::{Navigation, Requests, Timers},
+    host::{ChannelRequest, Navigation, Requests, Timers},
 };
 
 /// A read-only view of the system.
@@ -19,7 +19,7 @@ pub struct SystemView<'a> {
     pub now: Timestamp,
     /// Battery, clock and memory.
     pub status: &'a SystemStatus,
-    /// What was heard on the radio.
+    /// What was heard on the radio and sent with it.
     pub mesh: &'a MeshLog,
     /// Platform description.
     pub platform: &'a PlatformInfo,
@@ -34,6 +34,28 @@ pub struct SystemView<'a> {
 /// All timer slots are in use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TimerError;
+
+/// Why a message cannot be sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SendError {
+    /// There is no radio.
+    NoRadio,
+    /// The keys of the owner are not known.
+    NoKeys,
+    /// The text is empty.
+    Empty,
+    /// The text has too many bytes. In a channel the owner's name counts.
+    TooLong,
+}
+
+/// Why a channel cannot be joined.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JoinError {
+    /// The name is empty or too long, or contains a space.
+    Name,
+    /// There are too many channels.
+    Full,
+}
 
 /// How an application talks to the system during a callback.
 ///
@@ -101,6 +123,53 @@ impl<'a> AppContext<'a> {
         self.requests.settings = Some(settings);
     }
 
+    /// Sends a message over the mesh.
+    ///
+    /// It appears in [`SystemView::mesh`] after the callback, where its
+    /// [`Delivery`](astra_mesh::Delivery) shows what becomes of it. A later request in
+    /// the same callback replaces an earlier one.
+    pub fn send_message(&mut self, to: Recipient, text: &str) -> Result<(), SendError> {
+        if self.view.status.radio.is_none() {
+            return Err(SendError::NoRadio);
+        }
+        let owner = self.view.mesh.owner().ok_or(SendError::NoKeys)?;
+        if text.is_empty() {
+            return Err(SendError::Empty);
+        }
+        let prefix = match to {
+            Recipient::Channel(_) => owner.len() + 2,
+            Recipient::Contact(_) => 0,
+        };
+        if prefix + text.len() > MAX_TEXT {
+            return Err(SendError::TooLong);
+        }
+        let text = text.try_into().map_err(|_| SendError::TooLong)?;
+        self.requests.message = Some((to, text));
+        Ok(())
+    }
+
+    /// Joins the channel whose key is made from this name, after the callback. The
+    /// system remembers it. Returns its identifier.
+    pub fn join_channel(&mut self, name: &str) -> Result<ChannelId, JoinError> {
+        let channel = Channel::from_hashtag(name).ok_or(JoinError::Name)?;
+        let channels = &self.view.mesh.channels;
+        if channels.get(channel.id()).is_none() {
+            let full = channels.all().len() == MAX_CHANNELS;
+            if full || channels.joined().len() == MAX_JOINED {
+                return Err(JoinError::Full);
+            }
+            let name = channel.name().chars().collect();
+            self.requests.channel = Some(ChannelRequest::Join(name));
+        }
+        Ok(channel.id())
+    }
+
+    /// Leaves a channel that was joined with [`join_channel`](Self::join_channel),
+    /// after the callback. Does nothing for other channels.
+    pub fn leave_channel(&mut self, id: ChannelId) {
+        self.requests.channel = Some(ChannelRequest::Leave(id));
+    }
+
     /// Saves the state of this application soon.
     ///
     /// Call it after every change. The system combines changes to spare the
@@ -126,8 +195,8 @@ impl<'a> AppContext<'a> {
     /// setting it again replaces it.
     ///
     /// In the background, an application can show a notification, save its state
-    /// and set the alarm again. Requests to navigate or to change settings are
-    /// dropped, and so are timers. Closing the application or restarting the
+    /// and set the alarm again. Requests to navigate, to change settings, to
+    /// send a message or to change channels are dropped, and so are timers. Closing the application or restarting the
     /// system cancels the alarm.
     pub fn set_alarm(&mut self, delay: Duration) {
         // A zero delay would never let the event loop go idle.

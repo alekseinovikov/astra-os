@@ -15,15 +15,19 @@ use astra_hal::{
     system::{Battery, MemoryInfo, PlatformInfo, SystemStatus},
     time::Timestamp,
 };
+use astra_mesh::{Delivery, MeshLog};
 use esp_idf_svc::sys;
 
-use crate::{radio::Report, storage::NvsStorage};
+use crate::{
+    radio::{Command, RadioLink, Report},
+    storage::NvsStorage,
+};
 
-type System = Runtime<Bundle, NvsStorage>;
+type System = Runtime<Bundle, NvsStorage, Box<MeshLog>>;
 
-/// Booting moves the runtime, about 22 KB, through several stack frames. This
+/// Booting moves the runtime, about 14 KB, through several stack frames. This
 /// stack is freed afterwards.
-const BOOT_STACK: usize = 112 * 1024;
+const BOOT_STACK: usize = 96 * 1024;
 /// Stack of the thread in which the system runs.
 const STACK: usize = 16 * 1024;
 /// Pause between two passes of the main loop.
@@ -39,21 +43,20 @@ static COMPOSITOR: Mutex<Compositor> = Mutex::new(Compositor::new());
 
 /// Runs the system. Returns only if something fails, after logging it.
 ///
-/// `display` is called once, on the thread of the system. `next_key` is called
-/// and `next_report` until they return `None`, and `battery` once a second. None of
-/// them may block.
+/// `display` is called once, on the thread of the system. `next_key` is called until
+/// it returns `None`, and `battery` once a second. None of them may block.
 pub fn start<D: Display<Error: core::fmt::Debug>>(
     platform: PlatformInfo,
     display: impl FnOnce() -> Result<D, String> + Send + 'static,
     next_key: impl FnMut() -> Option<KeyEvent> + Send + 'static,
     battery: impl FnMut() -> Option<Battery> + Send + 'static,
-    next_report: impl FnMut() -> Option<Report> + Send + 'static,
+    radio: RadioLink,
 ) {
     let start = Instant::now();
     let result =
         on_thread("boot", BOOT_STACK, move || boot(platform).map(Box::new)).and_then(|runtime| {
             on_thread("astra", STACK, move || {
-                run(runtime, display()?, next_key, battery, next_report, start)
+                run(runtime, display()?, next_key, battery, radio, start)
             })
         });
     if let Err(error) = result {
@@ -87,6 +90,7 @@ fn boot(platform: PlatformInfo) -> Result<System, String> {
     Runtime::boot(
         Bundle::default(),
         NvsStorage::open(),
+        Box::default(),
         platform,
         Timestamp::BOOT,
     )
@@ -98,12 +102,13 @@ fn run<D: Display<Error: core::fmt::Debug>>(
     mut display: D,
     mut next_key: impl FnMut() -> Option<KeyEvent>,
     mut battery: impl FnMut() -> Option<Battery>,
-    mut next_report: impl FnMut() -> Option<Report>,
+    link: RadioLink,
     start: Instant,
 ) -> Result<(), String> {
     let now = || Timestamp::from_millis(start.elapsed().as_millis() as u64);
     let mut compositor = COMPOSITOR.lock().map_err(|e| e.to_string())?;
     let mut radio = None;
+    let mut joined = None;
     let mut next_status = start;
     let mut next_figures = start + Duration::from_secs(3);
     loop {
@@ -114,11 +119,29 @@ fn run<D: Display<Error: core::fmt::Debug>>(
         }
 
         // The queue is short, so this ends.
-        while let Some(report) = next_report() {
+        while let Some(report) = link.next_report() {
             match report {
                 Report::Owner(name) => runtime.set_mesh_owner(name),
                 Report::Listening(settings) => radio = settings,
+                Report::Channel(channel) => {
+                    runtime.add_mesh_channel(channel);
+                }
+                Report::Contact(contact) => runtime.add_mesh_contact(contact),
                 Report::Packet(received) => runtime.receive(received, now()),
+                Report::Delivery(id, delivery) => runtime.set_delivery(id, delivery),
+            }
+        }
+        // Tried again in the next pass if the queue is full.
+        joined = runtime.take_joined().or(joined);
+        if let Some(names) = &joined
+            && link.command(Command::Join(names.clone()))
+        {
+            joined = None;
+        }
+        while let Some(message) = runtime.take_outgoing() {
+            let id = message.id;
+            if !link.command(Command::Send(message)) {
+                runtime.set_delivery(id, Delivery::Failed);
             }
         }
 

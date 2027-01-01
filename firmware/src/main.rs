@@ -33,8 +33,8 @@ fn main() {
     };
     let mut keys = SerialKeys::new();
     // Reads the files of MeshCore, if there are any. QEMU has no radio.
-    let reports = match radio_thread(None::<CardputerRadio>) {
-        Ok(reports) => reports,
+    let radio_link = match radio_thread(None::<CardputerRadio>) {
+        Ok(radio_link) => radio_link,
         Err(error) => return log::error!("radio thread: {error}"),
     };
     astra_firmware::start(
@@ -43,7 +43,7 @@ fn main() {
         move || keys.next(),
         // QEMU has none.
         || None,
-        reports,
+        radio_link,
     );
 }
 
@@ -73,7 +73,7 @@ impl SerialKeys {
 
     fn read(&mut self) {
         let mut bytes = [0; 16];
-        // Without input this reports an error instead of waiting.
+        // Without input this radio_link an error instead of waiting.
         let length = std::io::stdin().read(&mut bytes).unwrap_or(0);
         for byte in &bytes[..length] {
             self.last_byte = Instant::now();

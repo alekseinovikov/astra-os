@@ -26,14 +26,17 @@ Applications therefore cannot reach runtime internals.
 
 ## Platform contract
 
-A platform does five things in a loop:
+A platform does six things in a loop:
 
 1. `Runtime::post_key` for every raw key transition, without auto-repeat.
 2. `Runtime::set_status` with the latest battery, clock and memory values.
 3. `Runtime::receive` for every packet from the radio, decoded by
-   `astra_mesh::Decoder`.
-4. `Runtime::tick(now)` with monotonic time.
-5. `Runtime::render(compositor, display)`.
+   `astra_mesh::Station`.
+4. `Runtime::take_outgoing` for messages to send with the station, and
+   `Runtime::set_delivery` for what became of them. `Runtime::take_joined` for the
+   channels the station has to know.
+5. `Runtime::tick(now)` with monotonic time.
+6. `Runtime::render(compositor, display)`.
 
 `Runtime::next_deadline` says how long it may sleep. `None` means until the next
 input. `simulator/src/machine.rs` is the reference implementation.

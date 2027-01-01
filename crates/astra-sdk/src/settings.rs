@@ -126,7 +126,7 @@ fn value<T: Copy>(table: &[(u8, T)], code: u8) -> Result<T, StateError> {
 
 impl Settings {
     /// Version of the format written by [`save`](Self::save).
-    pub const VERSION: u8 = 1;
+    pub const VERSION: u8 = 3;
 
     /// Writes the settings for storage.
     pub fn save(&self, out: &mut StateWriter<'_>) -> Result<(), StateError> {
@@ -136,9 +136,10 @@ impl Settings {
         out.u8(code(&SPEEDS, &self.repeat_speed)?)
     }
 
-    /// Reads stored settings.
+    /// Reads stored settings. In version 2 another byte follows, which has no meaning
+    /// any more. In version 1 nothing follows.
     pub fn load(version: u8, data: &mut StateReader<'_>) -> Result<Self, StateError> {
-        if version != Self::VERSION {
+        if !(1..=Self::VERSION).contains(&version) {
             return Err(StateError);
         }
         let theme = value(&THEMES, data.u8()?)?;
@@ -147,12 +148,16 @@ impl Settings {
         if !in_range || !brightness.0.is_multiple_of(Brightness::STEP) {
             return Err(StateError);
         }
-        Ok(Self {
+        let settings = Self {
             theme,
             brightness,
             key_repeat: data.u8()? != 0,
             repeat_speed: value(&SPEEDS, data.u8()?)?,
-        })
+        };
+        if version == 2 {
+            data.u8()?;
+        }
+        Ok(settings)
     }
 }
 
@@ -172,7 +177,7 @@ mod tests {
                 };
                 let mut buffer = [0; 4];
                 settings.save(&mut StateWriter::new(&mut buffer)).unwrap();
-                let loaded = Settings::load(1, &mut StateReader::new(&buffer));
+                let loaded = Settings::load(3, &mut StateReader::new(&buffer));
                 assert_eq!(loaded, Ok(settings));
             }
         }
@@ -182,6 +187,7 @@ mod tests {
     fn invalid_settings_are_rejected() {
         let load = |version, data: &[u8]| Settings::load(version, &mut StateReader::new(data));
         assert!(load(1, &[0, 80, 1, 1]).is_ok());
+        assert!(load(2, &[0, 80, 1, 1, 1]).is_ok());
         for data in [
             [9, 80, 1, 1],
             [0, 0, 1, 1],
@@ -193,6 +199,7 @@ mod tests {
         }
         assert_eq!(load(1, &[0, 80, 1]), Err(StateError));
         assert_eq!(load(2, &[0, 80, 1, 1]), Err(StateError));
+        assert_eq!(load(4, &[0, 80, 1, 1]), Err(StateError));
     }
 
     #[test]

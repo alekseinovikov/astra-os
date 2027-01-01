@@ -96,7 +96,7 @@ The framebuffer is a static variable and not part of the heap.
 
 - `Runtime::boot` returns 13 KB by value, and the copies overflowed a stack of
   40 KB. The firmware therefore boots on a temporary thread and moves the runtime
-  to the heap.
+  to the heap. The mesh log is so large that it is on the heap from the start.
 - `EspNvsPartition::take` erases a partition that is full or was written by a
   newer version. `storage.rs` opens the partition itself first, so that such a
   partition is left alone.

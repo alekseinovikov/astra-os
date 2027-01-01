@@ -36,7 +36,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             None
         }
     };
-    let reports = radio_thread(radio)?;
+    let link = radio_thread(radio)?;
     // Without a keyboard the system still starts and shows that it works.
     let keys = cardputer::keyboard_thread(bus)?;
     astra_firmware::start(
@@ -44,7 +44,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         || ports.screen.open(),
         keys,
         battery::open(ports.battery),
-        reports,
+        link,
     );
     Ok(())
 }

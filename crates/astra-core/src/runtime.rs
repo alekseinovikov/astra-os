@@ -1,4 +1,4 @@
-use core::time::Duration;
+use core::{borrow::BorrowMut, time::Duration};
 
 use astra_hal::{
     display::Display,
@@ -7,14 +7,17 @@ use astra_hal::{
     system::{PlatformInfo, SystemStatus},
     time::Timestamp,
 };
-use astra_mesh::{MeshLog, Received};
+use astra_mesh::{
+    Channel, Contact, Delivery, Joined, MAX_OUTGOING, MeshLog, Outgoing, Received, Way,
+};
 use astra_sdk::{
     Action, AppContext, AppEntry, AppError, AppId, AppMetadata, AppState, Application, Brightness,
     Event, EventResult, InputEvent, RepeatSpeed, Settings, SystemView,
-    host::{NOTIFICATION_CAPACITY, Navigation, Requests, Timers},
+    host::{ChannelRequest, NOTIFICATION_CAPACITY, Navigation, Requests, Timers},
+    state::StateError,
 };
 use astra_ui::{Ui, widgets};
-use heapless::{String, Vec};
+use heapless::{Deque, String, Vec};
 
 use crate::{
     Compositor, EventQueue, QueueFull,
@@ -74,7 +77,10 @@ struct Toast {
 }
 
 /// The system: application manager, input, timers and rendering.
-pub struct Runtime<R, S> {
+///
+/// `M` holds the [`MeshLog`]. It is large, so a platform with little stack keeps it
+/// somewhere else, for example in a box.
+pub struct Runtime<R, S, M = MeshLog> {
     registry: R,
     persistence: Persistence<S>,
     entries: Vec<AppEntry, MAX_APPS>,
@@ -88,7 +94,11 @@ pub struct Runtime<R, S> {
     toast: Option<Toast>,
     platform: PlatformInfo,
     status: SystemStatus,
-    mesh: MeshLog,
+    mesh: M,
+    /// Messages that the platform has not taken yet.
+    outgoing: Deque<Outgoing, MAX_OUTGOING>,
+    /// The platform does not know the joined channels yet.
+    channels_changed: bool,
     settings: Settings,
     /// Brightness the display last accepted.
     sent_brightness: Option<Brightness>,
@@ -96,12 +106,13 @@ pub struct Runtime<R, S> {
     redraw: bool,
 }
 
-impl<R: AppRegistry, S: Storage> Runtime<R, S> {
+impl<R: AppRegistry, S: Storage, M: BorrowMut<MeshLog>> Runtime<R, S, M> {
     /// Registers all applications, restores saved state and starts the home
     /// application. Unreadable state does not prevent booting.
     pub fn boot(
         registry: R,
         storage: S,
+        mesh: M,
         platform: PlatformInfo,
         now: Timestamp,
     ) -> Result<Self, BootError> {
@@ -132,7 +143,9 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
             toast: None,
             platform,
             status: SystemStatus::default(),
-            mesh: MeshLog::default(),
+            mesh,
+            outgoing: Deque::new(),
+            channels_changed: true,
             settings: Settings::default(),
             sent_brightness: None,
             now,
@@ -163,11 +176,12 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
     pub fn receive(&mut self, received: Received, now: Timestamp) {
         self.now = self.now.max(now);
         self.redraw = true;
-        if self.mesh.record(received, self.now)
+        if self.mesh.borrow_mut().record(received, self.now)
             && self.dispatch(Event::MeshMessage) == EventResult::Ignored
-            && let Some(heard) = self.mesh.messages().first()
+            && let Some(message) = self.mesh.borrow().messages().first()
+            && let Way::Received { sender, .. } = &message.way
         {
-            let (sender, text) = (&heard.message.sender, &heard.message.text);
+            let text = &message.text;
             self.requests
                 .set_notification(format_args!("{sender}: {text}"));
             self.apply_requests();
@@ -176,13 +190,44 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
 
     /// Tells that messages to the owner can be read, and the owner's name on the mesh.
     pub fn set_mesh_owner(&mut self, name: heapless::String<32>) {
-        self.mesh.set_owner(name);
+        self.mesh.borrow_mut().set_owner(name);
         self.redraw = true;
     }
 
-    /// What was heard on the radio.
+    /// Adds somebody to write to.
+    pub fn add_mesh_contact(&mut self, contact: Contact) {
+        self.mesh.borrow_mut().add_contact(contact);
+        self.redraw = true;
+    }
+
+    /// Adds a channel that the owner did not join here. Returns `false` if there is no
+    /// room.
+    pub fn add_mesh_channel(&mut self, channel: Channel) -> bool {
+        self.redraw = true;
+        self.mesh.borrow_mut().channels.add(channel)
+    }
+
+    /// The joined channels, if they have changed since the last call.
+    pub fn take_joined(&mut self) -> Option<Joined> {
+        let changed = core::mem::take(&mut self.channels_changed);
+        changed.then(|| self.mesh.borrow().channels.joined())
+    }
+
+    /// Takes a message that has to be sent. Report what becomes of it with
+    /// [`set_delivery`](Self::set_delivery).
+    pub fn take_outgoing(&mut self) -> Option<Outgoing> {
+        self.outgoing.pop_front()
+    }
+
+    /// Tells how far a message got.
+    pub fn set_delivery(&mut self, id: u32, delivery: Delivery) {
+        self.mesh.borrow_mut().set_delivery(id, delivery);
+        self.redraw = true;
+    }
+
+    /// What was heard on the radio and sent with it.
     pub fn mesh(&self) -> &MeshLog {
-        &self.mesh
+        self.mesh.borrow()
     }
 
     /// Processes everything that is due at `now`, in a fixed order: queued
@@ -293,10 +338,21 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
 
     fn restore(&mut self) {
         let settings = &mut self.settings;
+        let channels = &mut self.mesh.borrow_mut().channels;
         let result = self
             .persistence
             .load(SYSTEM, SYSTEM_DOCUMENT, |version, data| {
-                *settings = Settings::load(version, data)?;
+                let loaded = Settings::load(version, data)?;
+                // Before version 3 there was nothing but the settings.
+                if version >= 3 {
+                    let mut names = Joined::new();
+                    for _ in 0..data.u8()? {
+                        let name = data.str()?.chars().collect();
+                        names.push(name).map_err(|_| StateError)?;
+                    }
+                    channels.set_joined(&names);
+                }
+                *settings = loaded;
                 Ok(())
             });
         if result.is_err() {
@@ -323,11 +379,14 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
         let now = self.now;
         let (name, saved) = if slot == SYSTEM {
             let settings = &self.settings;
+            let joined = self.mesh.borrow().channels.joined();
             let version = Settings::VERSION;
             let saved = self
                 .persistence
                 .store(slot, SYSTEM_DOCUMENT, version, now, |out| {
-                    settings.save(out)
+                    settings.save(out)?;
+                    out.u8(joined.len() as u8)?;
+                    joined.iter().try_for_each(|name| out.str(name))
                 });
             ("Settings", saved)
         } else {
@@ -371,7 +430,7 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
         SystemView {
             now: self.now,
             status: &self.status,
-            mesh: &self.mesh,
+            mesh: self.mesh.borrow(),
             platform: &self.platform,
             persistent: self.persistence.is_available(),
             settings: self.settings,
@@ -445,6 +504,8 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
         // A background application must not take over the screen.
         self.requests.navigation = None;
         self.requests.settings = None;
+        self.requests.message = None;
+        self.requests.channel = None;
         self.apply_requests();
     }
 
@@ -469,6 +530,28 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
             self.settings = settings;
             self.keyboard.set_speed(repeat_speed(&settings));
             self.persistence.mark(SYSTEM, self.now);
+            self.redraw = true;
+        }
+        if let Some(request) = self.requests.channel.take() {
+            let channels = &mut self.mesh.borrow_mut().channels;
+            match request {
+                ChannelRequest::Join(name) => {
+                    if let Some(channel) = Channel::from_hashtag(&name) {
+                        channels.add(channel);
+                    }
+                }
+                ChannelRequest::Leave(id) => channels.leave(id),
+            }
+            self.channels_changed = true;
+            self.persistence.mark(SYSTEM, self.now);
+            self.redraw = true;
+        }
+        if let Some((to, text)) = self.requests.message.take() {
+            let id = self.mesh.borrow_mut().record_sent(to, &text, self.now);
+            let message = Outgoing { id, to, text };
+            if self.outgoing.push_back(message).is_err() {
+                self.mesh.borrow_mut().set_delivery(id, Delivery::Failed);
+            }
             self.redraw = true;
         }
         if let Some(message) = self.requests.notification.take() {
@@ -551,7 +634,7 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
         let view = SystemView {
             now: self.now,
             status: &self.status,
-            mesh: &self.mesh,
+            mesh: self.mesh.borrow(),
             platform: &self.platform,
             persistent: self.persistence.is_available(),
             settings: self.settings,

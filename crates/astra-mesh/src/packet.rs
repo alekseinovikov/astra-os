@@ -14,6 +14,8 @@ pub enum Kind {
     DirectText,
     /// Confirms a message.
     Ack,
+    /// The way to a node, often together with a confirmation.
+    Path,
     /// Everything else, with its number in the protocol.
     Other(u8),
 }
@@ -26,6 +28,10 @@ pub struct Packet<'a> {
     /// For a flooded packet, how many nodes repeated it on its way here. `None` for
     /// a packet that follows a given route: its path lists the nodes still ahead.
     pub hops: Option<u8>,
+    /// Number and size of the hashes in `path`, as in the packet.
+    pub path_length: u8,
+    /// Hashes of the nodes on the way.
+    pub path: &'a [u8],
     /// The content, in a format that depends on the kind.
     pub payload: &'a [u8],
 }
@@ -47,11 +53,11 @@ impl<'a> Packet<'a> {
         };
         let (&path_length, rest) = rest.split_first()?;
         let (count, hash_size) = (path_length & 0x3F, usize::from(path_length >> 6) + 1);
-        let path = usize::from(count) * hash_size;
-        if hash_size > 3 || path > MAX_PATH {
+        let path_size = usize::from(count) * hash_size;
+        if hash_size > 3 || path_size > MAX_PATH {
             return None;
         }
-        let payload = rest.get(path..)?;
+        let (path, payload) = rest.split_at_checked(path_size)?;
         if payload.is_empty() || payload.len() > MAX_PAYLOAD {
             return None;
         }
@@ -60,12 +66,15 @@ impl<'a> Packet<'a> {
             3 => Kind::Ack,
             4 => Kind::Advert,
             5 => Kind::ChannelText,
+            8 => Kind::Path,
             other => Kind::Other(other),
         };
         let hops = matches!(route, 0 | 1).then_some(count);
         Some(Self {
             kind,
             hops,
+            path_length,
+            path,
             payload,
         })
     }

@@ -3,7 +3,8 @@ use core::fmt;
 use ed25519_dalek::VerifyingKey;
 use heapless::{String, Vec};
 
-use crate::payload::{Addressee, KEY, Message, Unreadable, clean, open, read_text};
+use crate::compose::confirmation;
+use crate::payload::{Addressee, KEY, Message, NodeKind, Unreadable, clean, open, read_text};
 
 /// Contacts whose messages can be read.
 pub const MAX_CONTACTS: usize = 128;
@@ -50,8 +51,12 @@ impl Identity {
         (identity.shared_key(&BASE_POINT)? == own.to_bytes()).then_some(identity)
     }
 
+    pub(crate) fn public(&self) -> &[u8; KEY] {
+        &self.public
+    }
+
     /// The key that only this node and the other one can calculate.
-    fn shared_key(&self, other: &[u8; KEY]) -> Option<[u8; KEY]> {
+    pub(crate) fn shared_key(&self, other: &[u8; KEY]) -> Option<[u8; KEY]> {
         let point = VerifyingKey::from_bytes(other).ok()?.to_montgomery();
         let shared = point.mul_clamped(self.private).to_bytes();
         // Some invalid public keys lead to zero, which everybody knows.
@@ -66,6 +71,8 @@ pub struct Contact {
     pub key: [u8; KEY],
     /// Name, possibly empty.
     pub name: String<32>,
+    /// What the node is. Only a person can be written to.
+    pub kind: NodeKind,
 }
 
 impl Contact {
@@ -80,8 +87,14 @@ impl Contact {
         (*key != [0; KEY]).then(|| Self {
             key: *key,
             name: clean(name),
+            kind: NodeKind::from_number(entry[64]),
         })
     }
+}
+
+/// Finds the latest time at which MeshCore changed a contact, in Unix time.
+pub fn contact_time(entry: &[u8; Contact::FILE_ENTRY]) -> u32 {
+    u32::from_le_bytes([entry[140], entry[141], entry[142], entry[143]])
 }
 
 /// Finds the name of the owner in `prefs.json` of MeshCore, which looks like
@@ -102,12 +115,24 @@ pub fn owner_name(prefs: &[u8]) -> Option<String<32>> {
 #[derive(Clone, Debug)]
 pub(crate) struct Owner {
     pub identity: Identity,
+    /// Name that others see in the public channel.
+    pub name: String<32>,
     pub contacts: Vec<Contact, MAX_CONTACTS>,
 }
 
+/// A text that was decrypted.
+pub(crate) struct Opened {
+    /// Key of the sender.
+    pub sender: [u8; KEY],
+    pub message: Message,
+    /// The code that confirms it, if the sender expects one, and the attempt.
+    pub confirmation: Option<([u8; 4], u8)>,
+}
+
 impl Owner {
-    /// Reads the payload of a direct text, and returns the key of its sender too.
-    pub fn read(&self, payload: &[u8]) -> Result<([u8; KEY], Message), Unreadable> {
+    /// Decrypts what follows the addresses of a packet to the owner. Returns the
+    /// contact who sent it, and the content.
+    pub fn open(&self, payload: &[u8]) -> Result<(&Contact, Vec<u8, 192>), Unreadable> {
         let (&[to, from], sealed) = payload
             .split_first_chunk::<2>()
             .ok_or(Unreadable::Damaged)?;
@@ -119,21 +144,35 @@ impl Owner {
             let Some(key) = self.identity.shared_key(&contact.key) else {
                 continue;
             };
-            let plain = match open(&key, sealed) {
-                Ok(plain) => plain,
-                Err(Unreadable::NotForUs) => continue,
+            match open(&key, sealed) {
+                Ok(plain) => return Ok((contact, plain)),
+                Err(Unreadable::NotForUs) => {}
                 Err(Unreadable::Damaged) => return Err(Unreadable::Damaged),
-            };
-            let (time, text) = read_text(&plain)?;
-            let message = Message {
+            }
+        }
+        Err(Unreadable::NotForUs)
+    }
+
+    /// Reads the payload of a direct text.
+    pub fn read(&self, payload: &[u8]) -> Result<Opened, Unreadable> {
+        let (contact, plain) = self.open(payload)?;
+        let (time, text) = read_text(&plain)?;
+        let confirmation = plain
+            .first_chunk::<5>()
+            // What a room passes on is confirmed in another way.
+            .filter(|head| head[4] >> 2 == 0)
+            .map(|head| (confirmation(head, text, &contact.key), head[4] & 3));
+        Ok(Opened {
+            sender: contact.key,
+            message: Message {
                 to: Addressee::Owner,
                 time,
                 sender: contact.name.clone(),
+                key: Some(contact.key),
                 text: clean(text),
-            };
-            return Ok((contact.key, message));
-        }
-        Err(Unreadable::NotForUs)
+            },
+            confirmation,
+        })
     }
 }
 
@@ -184,9 +223,14 @@ mod tests {
         entry[32..38].copy_from_slice("Мир".as_bytes());
         let contact = Contact::from_meshcore(&entry).unwrap();
         assert_eq!((contact.key, contact.name.as_str()), ([7; 32], "Мир"));
+        assert_eq!(contact.kind, NodeKind::Other);
         entry[32..64].fill(b'x');
+        entry[64] = 1;
+        entry[140..144].copy_from_slice(&1_798_761_600_u32.to_le_bytes());
+        assert_eq!(contact_time(&entry), 1_798_761_600);
         let contact = Contact::from_meshcore(&entry).unwrap();
         assert_eq!(contact.name.len(), 32, "no zero at the end");
+        assert_eq!(contact.kind, NodeKind::Chat);
     }
 
     #[test]

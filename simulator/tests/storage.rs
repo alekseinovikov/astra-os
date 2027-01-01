@@ -82,3 +82,22 @@ fn damaged_files_do_not_prevent_booting() {
     assert_eq!(kept, b"garbage");
     assert!(directory.join("astra.notes.damaged").exists());
 }
+
+#[test]
+fn joined_channels_survive_a_restart() {
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("storage-channels");
+    let _ = fs::remove_dir_all(&directory);
+    let files = HostStorage::Files(directory);
+    let names = |machine: &Machine| -> Vec<String> {
+        let channels = machine.runtime().mesh().channels.all();
+        channels.iter().map(|c| c.name().to_owned()).collect()
+    };
+    let mut machine = boot(files.clone());
+    assert_eq!(names(&machine), ["Public", "#test"]);
+    run(&mut machine, "down down down enter right down backspace");
+    assert_eq!(names(&machine), ["Public"]);
+    run(&mut machine, "enter type:harbour enter");
+    assert_eq!(names(&machine), ["Public", "#harbour"]);
+    machine.shutdown();
+    assert_eq!(names(&boot(files)), ["Public", "#harbour"]);
+}

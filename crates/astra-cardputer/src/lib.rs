@@ -17,5 +17,5 @@ pub use battery::BatteryGauge;
 pub use keyboard::Keyboard;
 /// A picture that shows wrong offsets, orientation and colours.
 pub use mipidsi::TestImage;
-pub use radio::{MAX_PACKET, RadioError, Receiver, Reception, connect_antenna};
+pub use radio::{MAX_PACKET, RadioError, Reception, Transceiver, connect_antenna};
 pub use screen::{SCREEN_BUFFER, Screen, ScreenError};

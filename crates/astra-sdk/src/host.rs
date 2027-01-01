@@ -9,6 +9,7 @@ use core::{
 };
 
 use astra_hal::time::Timestamp;
+use astra_mesh::{ChannelId, MAX_TEXT, Recipient};
 use heapless::{String, Vec};
 
 use crate::{AppId, Settings, TimerError, TimerId};
@@ -29,6 +30,15 @@ pub enum Navigation {
     Home,
 }
 
+/// A change of the channels.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ChannelRequest {
+    /// Join the channel with this name.
+    Join(String<32>),
+    /// Leave this channel.
+    Leave(ChannelId),
+}
+
 /// Requests collected during a callback.
 #[derive(Debug, Default)]
 pub struct Requests {
@@ -40,6 +50,10 @@ pub struct Requests {
     pub settings: Option<Settings>,
     /// Whether the state of the application has to be saved.
     pub save: bool,
+    /// Text to send, and to whom.
+    pub message: Option<(Recipient, String<MAX_TEXT>)>,
+    /// Channel to join or to leave.
+    pub channel: Option<ChannelRequest>,
     /// Change of the alarm: a new time, or `None` to cancel it.
     pub alarm: Option<Option<Timestamp>>,
 }

@@ -258,19 +258,19 @@ fn mesh_message() {
 
 #[test]
 fn mesh_nodes() {
-    let steps = format!("{MESH} right {ALL_PACKETS} wait:3000 down down");
+    let steps = format!("{MESH} right right {ALL_PACKETS} wait:3000 down down");
     check("mesh-nodes", Config::default(), &steps);
 }
 
 #[test]
 fn mesh_node() {
-    let steps = format!("{MESH} right packet enter wait:120000");
+    let steps = format!("{MESH} right right packet enter wait:120000");
     check("mesh-node", Config::default(), &steps);
 }
 
 #[test]
 fn mesh_radio() {
-    let steps = format!("{MESH} {ALL_PACKETS} right right");
+    let steps = format!("{MESH} {ALL_PACKETS} right right right");
     check("mesh-radio", Config::default(), &steps);
 }
 
@@ -300,4 +300,46 @@ fn mesh_message_in_cyrillic_with_an_emoji() {
 fn mesh_message_to_the_owner() {
     let steps = format!("{MESH} {ALL_PACKETS} down enter");
     check("mesh-to-owner", Config::default(), &steps);
+}
+
+const DRAFT: &str = "type:On space type:my space type:way!";
+
+#[test]
+fn mesh_recipients() {
+    let steps = format!("{MESH} {ALL_PACKETS} right down");
+    check("mesh-recipients", Config::default(), &steps);
+}
+
+#[test]
+fn mesh_draft() {
+    let steps = format!("{MESH} {ALL_PACKETS} right down down down enter {DRAFT}");
+    check("mesh-draft", Config::default(), &steps);
+}
+
+#[test]
+fn mesh_join() {
+    let steps = format!("{MESH} right down down enter type:harbour");
+    check("mesh-join", Config::default(), &steps);
+}
+
+#[test]
+fn mesh_test_channel() {
+    let steps = format!("{MESH} {ALL_PACKETS} right down enter type:test enter wait:10000");
+    check("mesh-test-channel", Config::default(), &steps);
+}
+
+#[test]
+fn mesh_sent_messages() {
+    let steps = format!(
+        "{MESH} {ALL_PACKETS} right down down down enter {DRAFT} enter wait:3000 \
+         right down enter {DRAFT} enter wait:60000 right up up up up enter {DRAFT} enter wait:3000"
+    );
+    check("mesh-sent", Config::default(), &steps);
+}
+
+#[test]
+fn mesh_sent_message() {
+    let steps =
+        format!("{MESH} {ALL_PACKETS} right down down down enter {DRAFT} enter wait:3000 enter");
+    check("mesh-delivered", Config::default(), &steps);
 }

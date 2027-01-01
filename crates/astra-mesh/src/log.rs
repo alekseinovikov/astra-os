@@ -1,12 +1,16 @@
 use astra_hal::time::Timestamp;
 use heapless::{String, Vec};
 
-use crate::{Advert, Content, Message, Received, Signal};
+use crate::{
+    Addressee, Advert, Channels, Contact, Content, Delivery, NodeKind, Received, Recipient, Signal,
+};
 
 /// Nodes remembered. Beyond that, a new one replaces the one not heard for longest.
 pub const MAX_NODES: usize = 32;
 /// Messages remembered. Beyond that, a new one replaces the oldest.
 pub const MAX_MESSAGES: usize = 20;
+/// People listed to write to. Beyond that, new ones are left out.
+pub const MAX_LISTED_CONTACTS: usize = 64;
 
 /// A node and when it last announced itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,27 +26,55 @@ pub struct HeardNode {
     pub hops: Option<u8>,
 }
 
-/// A message and how it got here.
+/// Where a message came from, or where it went.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HeardMessage {
+pub enum Way {
+    /// Somebody else sent it.
+    Received {
+        /// Name of the sender, possibly empty. In a channel anybody can claim any.
+        sender: String<32>,
+        /// Public key of the sender. Unknown in a channel.
+        key: Option<[u8; 32]>,
+        /// Who it is for.
+        to: Addressee,
+        /// How well it was received.
+        signal: Signal,
+        /// How many nodes passed the packet on, if known.
+        hops: Option<u8>,
+    },
+    /// The owner sent it.
+    Sent {
+        /// Who it is for.
+        to: Recipient,
+        /// Name of the recipient.
+        name: String<32>,
+        /// How far it got.
+        delivery: Delivery,
+    },
+}
+
+/// A message that was received or sent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoggedMessage {
     /// Counts all messages since the start, so it stays the same while messages
     /// move down the list.
     pub id: u32,
-    /// The message.
-    pub message: Message,
-    /// When it was heard.
-    pub heard: Timestamp,
-    /// How well it was received.
-    pub signal: Signal,
-    /// How many nodes passed the packet on, if known.
-    pub hops: Option<u8>,
+    /// When it was received or written.
+    pub at: Timestamp,
+    /// The text.
+    pub text: String<172>,
+    /// Where it came from or went.
+    pub way: Way,
 }
 
-/// Everything heard since the start.
+/// Everything heard and sent since the start.
 #[derive(Clone, Debug, Default)]
 pub struct MeshLog {
     nodes: Vec<HeardNode, MAX_NODES>,
-    messages: Vec<HeardMessage, MAX_MESSAGES>,
+    messages: Vec<LoggedMessage, MAX_MESSAGES>,
+    contacts: Vec<Contact, MAX_LISTED_CONTACTS>,
+    /// Channels to write to.
+    pub channels: Channels,
     next_id: u32,
     packets: u32,
     invalid: u32,
@@ -57,7 +89,7 @@ impl MeshLog {
     }
 
     /// Messages, the newest first.
-    pub fn messages(&self) -> &[HeardMessage] {
+    pub fn messages(&self) -> &[LoggedMessage] {
         &self.messages
     }
 
@@ -96,30 +128,91 @@ impl MeshLog {
         self.packets = self.packets.saturating_add(1);
         self.latest = Some((now, signal));
         match content {
-            Content::Node(advert) => self.record_node(HeardNode {
-                advert,
-                heard: now,
-                signal,
-                hops,
-            }),
-            Content::Message(message) => {
-                let message = HeardMessage {
-                    id: self.next_id,
-                    message,
+            Content::Node(advert) => {
+                self.add_contact(Contact {
+                    key: advert.key,
+                    name: advert.name.clone(),
+                    kind: advert.kind,
+                });
+                self.record_node(HeardNode {
+                    advert,
                     heard: now,
                     signal,
                     hops,
+                });
+            }
+            Content::Message(message) => {
+                let way = Way::Received {
+                    sender: message.sender,
+                    key: message.key,
+                    to: message.to,
+                    signal,
+                    hops,
                 };
-                self.next_id = self.next_id.wrapping_add(1);
-                if self.messages.is_full() {
-                    self.messages.pop();
-                }
-                return self.messages.insert(0, message).is_ok();
+                self.add_message(message.text, way, now);
+                return true;
             }
             Content::Invalid => self.invalid = self.invalid.saturating_add(1),
-            Content::Repeated | Content::Other(_) => {}
+            Content::Confirmed(_) | Content::Repeated | Content::Other(_) => {}
         }
         false
+    }
+
+    fn add_message(&mut self, text: String<172>, way: Way, at: Timestamp) -> u32 {
+        let id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1);
+        if self.messages.is_full() {
+            self.messages.pop();
+        }
+        // There is room now.
+        let _ = self.messages.insert(0, LoggedMessage { id, at, text, way });
+        id
+    }
+
+    /// Adds a message of the owner, which waits to be sent. Returns its identifier.
+    pub fn record_sent(&mut self, to: Recipient, text: &str, now: Timestamp) -> u32 {
+        let name = match to {
+            Recipient::Channel(id) => self.channels.get(id).map_or("", |c| c.name()),
+            Recipient::Contact(key) => self
+                .contacts
+                .iter()
+                .find(|c| c.key == key)
+                .map_or("", |c| c.name.as_str()),
+        };
+        let way = Way::Sent {
+            to,
+            name: name.chars().collect(),
+            delivery: Delivery::Waiting,
+        };
+        self.add_message(text.chars().collect(), way, now)
+    }
+
+    /// Changes how far a message got. Does nothing if it is not kept any longer.
+    pub fn set_delivery(&mut self, id: u32, new: Delivery) {
+        if let Some(message) = self.messages.iter_mut().find(|m| m.id == id)
+            && let Way::Sent { delivery, .. } = &mut message.way
+        {
+            *delivery = new;
+        }
+    }
+
+    /// People to write to. New ones are added at the end, and nobody is removed.
+    pub fn contacts(&self) -> &[Contact] {
+        &self.contacts
+    }
+
+    /// Adds somebody to write to, or changes the name. Leaves out nodes that are not
+    /// a person.
+    pub fn add_contact(&mut self, contact: Contact) {
+        if contact.kind != NodeKind::Chat {
+            return;
+        }
+        match self.contacts.iter_mut().find(|c| c.key == contact.key) {
+            Some(known) => *known = contact,
+            None => {
+                let _ = self.contacts.push(contact);
+            }
+        }
     }
 
     fn record_node(&mut self, node: HeardNode) {
@@ -143,7 +236,7 @@ impl MeshLog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Addressee, NodeKind};
+    use crate::Message;
 
     fn hear(log: &mut MeshLog, content: Content, ms: u64) -> bool {
         let signal = Signal {
@@ -171,8 +264,9 @@ mod tests {
 
     fn message(text: &str) -> Content {
         Content::Message(Message {
-            to: Addressee::Everybody,
+            to: Addressee::Channel(crate::Channel::public().id()),
             time: 0,
+            key: None,
             sender: "me".try_into().unwrap(),
             text: text.try_into().unwrap(),
         })
@@ -218,8 +312,25 @@ mod tests {
         }
         assert_eq!(log.messages().len(), MAX_MESSAGES);
         assert_eq!(log.messages()[0].id, MAX_MESSAGES as u32 + 1);
-        assert_eq!(log.messages()[0].message.text, "odd");
+        assert_eq!(log.messages()[0].text, "odd");
         assert_eq!(log.messages()[MAX_MESSAGES - 1].id, 2);
+    }
+
+    #[test]
+    fn the_delivery_of_a_sent_message_is_kept() {
+        let mut log = MeshLog::default();
+        hear(&mut log, node(1, 1, "Mari"), 0);
+        let to = Recipient::Contact([1; 32]);
+        let id = log.record_sent(to, "hello", Timestamp::BOOT);
+        hear(&mut log, message("other"), 1);
+        log.set_delivery(id, Delivery::Delivered);
+        log.set_delivery(99, Delivery::Failed);
+        let expected = Way::Sent {
+            to,
+            name: "Mari".try_into().unwrap(),
+            delivery: Delivery::Delivered,
+        };
+        assert_eq!(log.messages()[1].way, expected);
     }
 
     #[test]
@@ -235,6 +346,10 @@ mod tests {
     #[test]
     fn the_log_stays_small() {
         // It is resident in SRAM and is moved while the system starts.
-        assert!(size_of::<MeshLog>() <= 9 * 1024, "{}", size_of::<MeshLog>());
+        assert!(
+            size_of::<MeshLog>() <= 17 * 1024,
+            "{}",
+            size_of::<MeshLog>()
+        );
     }
 }

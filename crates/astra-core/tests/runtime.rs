@@ -11,6 +11,7 @@ use astra_hal::{
     system::{PlatformInfo, SystemStatus, TimeOfDay},
     time::Timestamp,
 };
+use astra_mesh::MeshLog;
 use astra_sdk::{
     Action, AppContext, AppError, AppId, AppMetadata, AppState, Application, Event, EventResult,
     Icon, SystemView, TimerId, Ui,
@@ -191,7 +192,13 @@ fn boot_with(configure: impl FnOnce(&mut Vec<Probe>)) -> Result<Rig, BootError> 
         })
         .into();
     configure(&mut probes);
-    let runtime = Runtime::boot(Probes(probes), NoStorage, PLATFORM, Timestamp::BOOT)?;
+    let runtime = Runtime::boot(
+        Probes(probes),
+        NoStorage,
+        MeshLog::default(),
+        PLATFORM,
+        Timestamp::BOOT,
+    )?;
     Ok(Rig { runtime, log })
 }
 

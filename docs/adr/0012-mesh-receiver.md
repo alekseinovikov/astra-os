@@ -40,4 +40,4 @@ different one. MeshCore is MIT and documents its packets.
   damaged or foreign messages with the right channel number passes and shows
   nonsense.
 - Reading a packet took up to 65 ms on the ESP32-S3, a repeated one 2 ms.
-- Channels other than the public one cannot be added yet.
+- Other channels came later, see [ADR 15](0015-channels.md).

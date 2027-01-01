@@ -1,16 +1,21 @@
-//! Receiver on the Cap LoRa-1262: an SX1262 behind an antenna switch.
+//! Radio on the Cap LoRa-1262: an SX1262 behind an antenna switch.
 //!
-//! **This driver must never transmit.** Three things see to it:
+//! **It transmits only in [`Transceiver::transmit`].** Several things see to it:
 //!
-//! - The commands that start a transmission are not in this file, and a test checks
-//!   what is sent to the chip.
-//! - Every poll checks that the chip is receiving. In any other mode it is reset at
+//! - Nothing that a transmission needs is configured before the first one: not the
+//!   amplifier, and not the antenna switch, which DIO2 controls only meanwhile.
+//! - Every other time, the chip has to be receiving. In any other mode it is reset at
 //!   once and stays in reset. This is not theoretical: a first version left the bytes
 //!   sent while reading undefined, and the chip reported that it was transmitting.
-//! - DIO2 does not control the antenna switch, so that stays on the receiver.
+//! - A transmission has a time limit, in the chip and here. Then the chip is reset.
+//!
+//! Whoever calls `transmit` has to know that an antenna is attached and that the
+//! rules permit it, see `docs/adr/0014-sending.md`.
 //!
 //! Commands and registers are from the SX1261/2 datasheet by Semtech. The order
 //! follows RadioLib and MeshCore, see `docs/hardware/cardputer-adv.md`.
+
+use core::time::Duration;
 
 use astra_hal::system::Radio;
 use embedded_hal::{
@@ -51,7 +56,8 @@ pub enum RadioError {
     Settings,
     /// The chip reports faults, as in its command `GetDeviceErrors`.
     Fault(u16),
-    /// The chip was not receiving any more, and has been reset. This is its status.
+    /// The chip was not in the mode it should be in, or did not finish transmitting,
+    /// and has been reset. This is its status.
     Stopped(u8),
 }
 
@@ -88,33 +94,50 @@ mod command {
     pub const GET_PACKET_STATUS: u8 = 0x14;
     pub const GET_ERRORS: u8 = 0x17;
     pub const CLEAR_ERRORS: u8 = 0x07;
+    // Only for transmitting.
+    pub const SET_TX: u8 = 0x83;
+    pub const SET_PA: u8 = 0x95;
+    pub const SET_TX_PARAMS: u8 = 0x8E;
+    pub const WRITE_BUFFER: u8 = 0x0E;
+    pub const SET_DIO2_AS_SWITCH: u8 = 0x9D;
 }
 
 const IQ_CONFIG: u16 = 0x0736;
 const SYNC_WORD: u16 = 0x0740;
 const RX_GAIN: u16 = 0x08AC;
+const TX_MODULATION: u16 = 0x0889;
+const TX_CLAMP: u16 = 0x08D8;
 
 /// The sync word of private networks, which MeshCore uses. It is also what the
 /// register holds after a reset.
 const PRIVATE: [u8; 2] = [0x14, 0x24];
 
-/// Mode in the status of the chip. Transmitting is 6.
+/// Modes in the status of the chip.
 const RECEIVING: u8 = 5;
+const TRANSMITTING: u8 = 6;
 
+/// Output power in dBm, which is 100 mW and the default of MeshCore. The rules for
+/// 869.4 to 869.65 MHz permit 500 mW, the chip can do 160 mW.
+const POWER: u8 = 20;
+
+const TX_DONE: u16 = 1 << 0;
 const RX_DONE: u16 = 1 << 1;
+const PREAMBLE: u16 = 1 << 2;
+const HEADER: u16 = 1 << 4;
 const HEADER_ERROR: u16 = 1 << 5;
 const CRC_ERROR: u16 = 1 << 6;
+const TIMEOUT: u16 = 1 << 9;
 
-/// The receiver.
+/// The radio.
 #[derive(Debug)]
-pub struct Receiver<S, B, R, D> {
+pub struct Transceiver<S, B, R, D> {
     bus: S,
     busy: B,
     reset: R,
     delay: D,
 }
 
-impl<S: SpiDevice, B: InputPin, R: OutputPin, D: DelayNs> Receiver<S, B, R, D> {
+impl<S: SpiDevice, B: InputPin, R: OutputPin, D: DelayNs> Transceiver<S, B, R, D> {
     /// Resets the chip and starts listening for packets of MeshCore.
     ///
     /// The bus may run at up to 16 MHz in mode 0. `busy` is an output of the chip.
@@ -187,17 +210,14 @@ impl<S: SpiDevice, B: InputPin, R: OutputPin, D: DelayNs> Receiver<S, B, R, D> {
         self.write(&[command::SET_FREQUENCY, f3, f2, f1, f0])?;
         // Symbols of 16.38 ms and longer need an optimisation.
         let slow = (1_u32 << spreading_factor) * 1000 / (bandwidth_hz / 1000) >= 16_380;
-        // The coding rate is only for sending. A packet names its own.
+        // The coding rate of 4/8 is only for sending. A packet names its own.
         self.write(&[
             command::SET_MODULATION,
             spreading_factor,
             bandwidth,
-            1,
+            4,
             u8::from(slow),
         ])?;
-        // Preamble of 32 symbols, the longest MeshCore uses. A header with the
-        // length, any length, with a checksum, not inverted.
-        self.write(&[command::SET_PACKET, 0, 32, 0, MAX_PACKET as u8, 1, 0])?;
         // Known limitation 15.4 of the datasheet: needed for IQ that is not inverted.
         let mut iq = [0];
         self.read_register(IQ_CONFIG, &mut iq)?;
@@ -206,27 +226,122 @@ impl<S: SpiDevice, B: InputPin, R: OutputPin, D: DelayNs> Receiver<S, B, R, D> {
         self.write_register(RX_GAIN, 0x96)?;
 
         self.write(&[command::SET_BUFFER_BASE, 0, 0])?;
-        let [high, low] = (RX_DONE | HEADER_ERROR | CRC_ERROR).to_be_bytes();
-        self.write(&[command::SET_IRQ, high, low, 0, 0, 0, 0, 0, 0])?;
-        self.clear_irq()?;
-
         let mut errors = [0; 3];
         self.read(&[command::GET_ERRORS], &mut errors)?;
         let errors = u16::from_be_bytes([errors[1], errors[2]]);
         if errors != 0 {
             return Err(RadioError::Fault(errors));
         }
-        // Until told otherwise.
+        self.listen()
+    }
+
+    /// Receives until told otherwise.
+    fn listen(&mut self) -> Result<(), RadioError> {
+        self.set_packet(MAX_PACKET as u8)?;
+        self.set_irq(RX_DONE | PREAMBLE | HEADER | HEADER_ERROR | CRC_ERROR)?;
         self.write(&[command::SET_RX, 0xFF, 0xFF, 0xFF])?;
         self.delay.delay_ms(10);
         self.pending().map(|_| ())
+    }
+
+    fn set_packet(&mut self, length: u8) -> Result<(), RadioError> {
+        // Preamble of 32 symbols, the longest MeshCore uses. A header with the
+        // length, with a checksum, not inverted.
+        self.write(&[command::SET_PACKET, 0, 32, 0, length, 1, 0])
+    }
+
+    /// Chooses what is reported, and forgets what was.
+    fn set_irq(&mut self, events: u16) -> Result<(), RadioError> {
+        let [high, low] = events.to_be_bytes();
+        self.write(&[command::SET_IRQ, high, low, 0, 0, 0, 0, 0, 0])?;
+        self.clear_irq()
+    }
+
+    /// Transmits a frame and listens again. Returns `false`, without transmitting, if
+    /// a packet is arriving or has not been taken yet: try again 200 ms later.
+    ///
+    /// This blocks for `airtime`, the time that the frame needs. A transmission that
+    /// takes much longer is stopped. After an error the chip is in reset, and a new
+    /// transceiver is needed.
+    pub fn transmit(&mut self, frame: &[u8], airtime: Duration) -> Result<bool, RadioError> {
+        let result = self.try_transmit(frame, airtime);
+        self.or_reset(result)
+    }
+
+    fn try_transmit(&mut self, frame: &[u8], airtime: Duration) -> Result<bool, RadioError> {
+        let length = match u8::try_from(frame.len()) {
+            Ok(length) if length > 0 => length,
+            _ => return Err(RadioError::Settings),
+        };
+        let irq = self.pending()?;
+        if irq & (RX_DONE | HEADER | HEADER_ERROR | CRC_ERROR) != 0 {
+            return Ok(false);
+        }
+        if irq & PREAMBLE != 0 {
+            // It may have been noise. After a real one, the header follows soon.
+            let [high, low] = PREAMBLE.to_be_bytes();
+            self.write(&[command::CLEAR_IRQ, high, low])?;
+            return Ok(false);
+        }
+
+        self.write(&[command::SET_STANDBY, 0])?;
+        self.set_packet(length)?;
+        // Known limitations 15.1 and 15.2 of the datasheet: the quality of the signal,
+        // and an amplifier that limits itself too early.
+        for (register, bits) in [(TX_MODULATION, 0x04), (TX_CLAMP, 0x1E)] {
+            let mut value = [0];
+            self.read_register(register, &mut value)?;
+            self.write_register(register, value[0] | bits)?;
+        }
+        // The amplifier of the SX1262, which also limits its current to 140 mA. The
+        // power rises within 200 us.
+        self.write(&[command::SET_PA, 4, 7, 0, 1])?;
+        self.write(&[command::SET_TX_PARAMS, POWER, 4])?;
+        self.wait()?;
+        self.bus
+            .transaction(&mut [
+                Operation::Write(&[command::WRITE_BUFFER, 0]),
+                Operation::Write(frame),
+            ])
+            .map_err(|_| RadioError::Bus)?;
+        self.set_irq(TX_DONE | TIMEOUT)?;
+        self.write(&[command::SET_DIO2_AS_SWITCH, 1])?;
+
+        // In steps of 15.625 us, of which there are 64 in a millisecond.
+        let limit = (airtime.as_millis() as u32 + 200).min(10_000);
+        let [_, t2, t1, t0] = (limit * 64).to_be_bytes();
+        self.write(&[command::SET_TX, t2, t1, t0])?;
+        self.finish(limit)?;
+
+        self.write(&[command::SET_DIO2_AS_SWITCH, 0])?;
+        self.listen()?;
+        Ok(true)
+    }
+
+    /// Waits for the end of a transmission, at most `limit` milliseconds.
+    fn finish(&mut self, limit: u32) -> Result<(), RadioError> {
+        const STEP: u32 = 10;
+        let mut last = 0;
+        // The chip stops first, unless it is broken.
+        for _ in 0..=limit / STEP + 10 {
+            let (status, irq) = self.status()?;
+            if irq & TX_DONE != 0 {
+                return Ok(());
+            }
+            last = status;
+            if status >> 4 & 7 != TRANSMITTING || irq & TIMEOUT != 0 {
+                break;
+            }
+            self.delay.delay_ms(STEP);
+        }
+        Err(RadioError::Stopped(last))
     }
 
     /// Takes a packet that has arrived. Packets with a wrong checksum are skipped.
     ///
     /// Call this at least every 100 ms: the chip stores packets one after another
     /// in 256 bytes and overwrites the oldest ones. After an error the chip is in
-    /// reset, and a new receiver is needed.
+    /// reset, and a new transceiver is needed.
     pub fn receive(
         &mut self,
         buffer: &mut [u8; MAX_PACKET],
@@ -260,14 +375,20 @@ impl<S: SpiDevice, B: InputPin, R: OutputPin, D: DelayNs> Receiver<S, B, R, D> {
 
     /// What has happened, if the chip is receiving.
     fn pending(&mut self) -> Result<u16, RadioError> {
-        let mut answer = [0; 3];
-        self.read(&[command::GET_IRQ], &mut answer)?;
-        let [status, high, low] = answer;
+        let (status, irq) = self.status()?;
         if status >> 4 & 7 == RECEIVING {
-            Ok(u16::from_be_bytes([high, low]))
+            Ok(irq)
         } else {
             Err(RadioError::Stopped(status))
         }
+    }
+
+    /// Status of the chip, and what has happened.
+    fn status(&mut self) -> Result<(u8, u16), RadioError> {
+        let mut answer = [0; 3];
+        self.read(&[command::GET_IRQ], &mut answer)?;
+        let [status, high, low] = answer;
+        Ok((status, u16::from_be_bytes([high, low])))
     }
 
     fn clear_irq(&mut self) -> Result<(), RadioError> {
@@ -338,6 +459,9 @@ mod tests {
         /// Length and start of the latest packet.
         packet: [u8; 2],
         quality: [u8; 3],
+        /// How a transmission ends: what is reported, and the mode.
+        end: (u16, u8),
+        sent: Vec<u8>,
     }
 
     impl Default for Chip {
@@ -351,6 +475,8 @@ mod tests {
                 memory: [0; 256],
                 packet: [0; 2],
                 quality: [0; 3],
+                end: (TX_DONE, 2),
+                sent: Vec::new(),
             }
         }
     }
@@ -362,6 +488,8 @@ mod tests {
             match command {
                 [0x1D, 0x07, 0x40, 0] => self.sync_word.to_vec(),
                 [0x1D, 0x07, 0x36, 0] => vec![0x0D & !0x04],
+                [0x1D, 0x08, 0x89, 0] => vec![0x01],
+                [0x1D, 0x08, 0xD8, 0] => vec![0xC8],
                 [0x17] => vec![status, 0, self.errors],
                 [0x12] => vec![status, high, low],
                 [0x13] => [&[status][..], &self.packet].concat(),
@@ -387,8 +515,10 @@ mod tests {
                     self.written.push(data.to_vec());
                     match data[0] {
                         0x07 => self.errors = 0,
+                        0x80 => self.mode = 2,
                         0x82 => self.mode = 5,
-                        0x02 => self.irq = 0,
+                        0x83 => (self.irq, self.mode) = self.end,
+                        0x02 => self.irq &= !u16::from_be_bytes([data[1], data[2]]),
                         _ => {}
                     }
                 }
@@ -399,6 +529,10 @@ mod tests {
                     assert!(answer.iter().all(|b| *b == 0), "only zeros while reading");
                     let bytes = self.answer(command);
                     answer.copy_from_slice(&bytes[..answer.len()]);
+                }
+                [Operation::Write([0x0E, 0]), Operation::Write(frame)] => {
+                    self.written.push(vec![0x0E, 0]);
+                    self.sent = frame.to_vec();
                 }
                 _ => panic!("unexpected transfer"),
             }
@@ -447,11 +581,11 @@ mod tests {
         fn delay_ns(&mut self, _: u32) {}
     }
 
-    type Radio1262 = Receiver<Chip, Pin, Reset, NoDelay>;
+    type Radio1262 = Transceiver<Chip, Pin, Reset, NoDelay>;
 
     fn open(chip: Chip, busy: bool, settings: &Radio) -> Result<Radio1262, RadioError> {
         let reset = Reset::default();
-        let result = Receiver::new(chip, Pin(busy), reset.clone(), NoDelay, settings);
+        let result = Transceiver::new(chip, Pin(busy), reset.clone(), NoDelay, settings);
         assert_eq!(
             reset.0.get(),
             result.is_ok(),
@@ -477,7 +611,7 @@ mod tests {
         // 869.618 MHz * 2^25 / 32 MHz = 0x3659_E353
         let frequency = position(&[0x86, 0x36, 0x59, 0xE3, 0x53]);
         let packet_type = position(&[0x8A, 1]);
-        let modulation = position(&[0x8B, 8, 3, 1, 0]);
+        let modulation = position(&[0x8B, 8, 3, 4, 0]);
         let packet = position(&[0x8C, 0, 32, 0, 255, 1, 0]);
         assert!(packet_type < frequency && packet_type < modulation && modulation < packet);
         assert!(position(&[0x97, 2, 0, 1, 0x40]) < position(&[0x89, 0x7F]));
@@ -493,18 +627,18 @@ mod tests {
             ..SETTINGS
         };
         let radio = open(Chip::default(), false, &settings).unwrap();
-        assert!(radio.bus.written.contains(&vec![0x8B, 11, 4, 1, 1]));
+        assert!(radio.bus.written.contains(&vec![0x8B, 11, 4, 4, 1]));
     }
 
     /// SetTx, continuous wave, endless preamble, channel activity detection (it can
-    /// go on to transmit), output power, amplifier, and filling the buffer.
+    /// go on to transmit), output power, amplifier, filling the buffer, and the switch.
     #[test]
-    fn never_sends_a_command_for_transmitting() {
+    fn receiving_sends_no_command_for_transmitting() {
         let mut radio = listening();
         radio.bus.irq = RX_DONE;
         radio.receive(&mut [0; MAX_PACKET]).unwrap();
         for command in &radio.bus.written {
-            let forbidden = [0x83, 0xD1, 0xD2, 0xC5, 0x8E, 0x95, 0x0E];
+            let forbidden = [0x83, 0xD1, 0xD2, 0xC5, 0x8E, 0x95, 0x0E, 0x9D];
             assert!(!forbidden.contains(&command[0]), "{command:02X?}");
         }
     }
@@ -539,6 +673,67 @@ mod tests {
             assert_eq!(radio.receive(&mut [0; MAX_PACKET]), Ok(None));
             assert_eq!(radio.bus.irq, 0);
         }
+    }
+
+    const AIRTIME: Duration = Duration::from_millis(800);
+
+    #[test]
+    fn transmits_and_listens_again() {
+        let mut radio = listening();
+        radio.bus.written.clear();
+        assert_eq!(radio.transmit(&[1, 2, 3], AIRTIME), Ok(true));
+        assert_eq!(radio.bus.sent, [1, 2, 3]);
+        assert_eq!(radio.bus.mode, RECEIVING);
+        let written = &radio.bus.written;
+        let position = |command: &[u8]| {
+            written
+                .iter()
+                .position(|w| w == command)
+                .unwrap_or_else(|| panic!("{command:02X?} is missing"))
+        };
+        // 1000 ms * 64
+        let transmit = position(&[0x83, 0, 0xFA, 0]);
+        for before in [
+            &[0x80, 0][..],
+            &[0x8C, 0, 32, 0, 3, 1, 0],
+            &[0x0D, 0x08, 0x89, 0x05],
+            &[0x0D, 0x08, 0xD8, 0xDE],
+            &[0x95, 4, 7, 0, 1],
+            &[0x8E, 20, 4],
+            &[0x0E, 0],
+            &[0x9D, 1],
+        ] {
+            assert!(position(before) < transmit, "{before:02X?}");
+        }
+        assert!(position(&[0x9D, 0]) > transmit, "the switch goes back");
+        assert!(position(&[0x8C, 0, 32, 0, 255, 1, 0]) > transmit);
+        assert_eq!(written.last().unwrap()[..], [0x82, 0xFF, 0xFF, 0xFF]);
+    }
+
+    #[test]
+    fn does_not_transmit_while_a_packet_arrives() {
+        let mut radio = listening();
+        radio.bus.written.clear();
+        for irq in [PREAMBLE | HEADER, RX_DONE | HEADER, PREAMBLE] {
+            radio.bus.irq = irq;
+            assert_eq!(radio.transmit(&[1], AIRTIME), Ok(false));
+        }
+        assert!(radio.bus.written.iter().all(|w| w[0] == 0x02));
+        assert_eq!(radio.transmit(&[1], AIRTIME), Ok(true), "it was noise");
+    }
+
+    #[test]
+    fn a_transmission_that_does_not_end_is_stopped_by_a_reset() {
+        // Without an end, stopped by the chip, and never started.
+        for end in [(0, 6), (TIMEOUT, 2), (0, 2)] {
+            let mut radio = listening();
+            radio.bus.end = end;
+            let result = radio.transmit(&[1], AIRTIME);
+            assert_eq!(result, Err(RadioError::Stopped(end.1 << 4 | 2)));
+            assert!(!radio.reset.0.get());
+        }
+        let mut radio = listening();
+        assert_eq!(radio.transmit(&[], AIRTIME), Err(RadioError::Settings));
     }
 
     #[test]
