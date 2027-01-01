@@ -14,14 +14,15 @@ use app_system_info::SystemInfo;
 use astra_core::AppRegistry;
 use astra_sdk::Application;
 
-/// All applications. Their state is stored inline, without a heap.
+/// All applications, in the order of `get`, which is also that of the launcher. Mesh
+/// comes first because it is used most. Their state is stored inline, without a heap.
 #[derive(Debug, Default)]
 pub struct Bundle {
     launcher: Launcher,
+    mesh: Mesh,
     calculator: Calculator,
     notes: Notes,
     clock: Clock,
-    mesh: Mesh,
     system_info: SystemInfo,
     settings: SettingsApp,
     #[cfg(feature = "example")]
@@ -36,10 +37,10 @@ impl AppRegistry for Bundle {
     fn get(&self, index: usize) -> Option<&dyn Application> {
         Some(match index {
             0 => &self.launcher,
-            1 => &self.calculator,
-            2 => &self.notes,
-            3 => &self.clock,
-            4 => &self.mesh,
+            1 => &self.mesh,
+            2 => &self.calculator,
+            3 => &self.notes,
+            4 => &self.clock,
             5 => &self.system_info,
             6 => &self.settings,
             #[cfg(feature = "example")]
@@ -51,10 +52,10 @@ impl AppRegistry for Bundle {
     fn get_mut(&mut self, index: usize) -> Option<&mut dyn Application> {
         Some(match index {
             0 => &mut self.launcher,
-            1 => &mut self.calculator,
-            2 => &mut self.notes,
-            3 => &mut self.clock,
-            4 => &mut self.mesh,
+            1 => &mut self.mesh,
+            2 => &mut self.calculator,
+            3 => &mut self.notes,
+            4 => &mut self.clock,
             5 => &mut self.system_info,
             6 => &mut self.settings,
             #[cfg(feature = "example")]

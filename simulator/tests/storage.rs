@@ -17,7 +17,7 @@ fn run(machine: &mut Machine, steps: &str) {
 
 /// Opens Notes with the first note selected, after notifications are gone.
 fn notes_screen(machine: &mut Machine) -> Vec<impl PartialEq + use<>> {
-    run(machine, "home up up up up down enter wait:5000");
+    run(machine, "home up up up up down down enter wait:5000");
     machine.screen().pixels().to_vec()
 }
 
@@ -34,7 +34,7 @@ fn notes_and_settings_survive_a_restart_in_files() {
     );
     run(
         &mut machine,
-        "down enter enter type:Milk enter type:bread esc esc",
+        "down down enter enter type:Milk enter type:bread esc esc",
     );
     let expected = notes_screen(&mut machine);
     machine.shutdown();
@@ -55,7 +55,7 @@ fn notes_and_settings_survive_a_restart_in_files() {
 #[test]
 fn a_power_loss_costs_only_the_last_seconds() {
     let mut machine = boot(HostStorage::memory());
-    run(&mut machine, "down enter enter type:saved");
+    run(&mut machine, "down down enter enter type:saved");
     machine.advance(Duration::from_secs(3));
     machine.type_text("-lost");
     let HostStorage::Memory(documents) = machine.power_off() else {
@@ -75,7 +75,7 @@ fn damaged_files_do_not_prevent_booting() {
 
     let mut machine = boot(HostStorage::Files(directory.clone()));
     assert!(machine.runtime().notification().is_some());
-    machine.tap(KeyCode::Down);
+    (0..2).for_each(|_| machine.tap(KeyCode::Down));
     machine.tap(KeyCode::Enter);
     assert_eq!(machine.runtime().active_app().0, "astra.notes");
     let kept = fs::read(directory.join("astra.system.damaged")).unwrap();
@@ -94,10 +94,51 @@ fn joined_channels_survive_a_restart() {
     };
     let mut machine = boot(files.clone());
     assert_eq!(names(&machine), ["Public", "#test"]);
-    run(&mut machine, "down down down enter right down backspace");
+    run(&mut machine, "enter right down backspace");
     assert_eq!(names(&machine), ["Public"]);
     run(&mut machine, "enter type:harbour enter");
     assert_eq!(names(&machine), ["Public", "#harbour"]);
     machine.shutdown();
     assert_eq!(names(&boot(files)), ["Public", "#harbour"]);
+}
+
+#[test]
+fn chats_survive_a_restart() {
+    let texts = |machine: &Machine| -> Vec<(String, bool)> {
+        let messages = machine.runtime().mesh().messages().iter();
+        messages.map(|m| (m.text.to_string(), m.unread)).collect()
+    };
+    let mut machine = boot(HostStorage::memory());
+    while machine.receive_next() {}
+    // Write in #test, and see the answer.
+    run(
+        &mut machine,
+        "enter right down enter type:test enter wait:60000",
+    );
+    let expected = texts(&machine);
+    assert!(expected[0].0.contains("pong") && !expected[0].1);
+    assert!(expected.iter().any(|(_, unread)| *unread));
+
+    // Without a shutdown, as when the battery is taken out.
+    let mut machine = boot(machine.power_off());
+    assert_eq!(texts(&machine), expected);
+    // The simulated network says the same again.
+    while machine.receive_next() {}
+    assert_eq!(texts(&machine), expected);
+}
+
+#[test]
+fn the_region_survives_a_restart() {
+    let config = Config {
+        new: true,
+        ..Config::default()
+    };
+    let mut machine = Machine::boot_with(config, HostStorage::memory()).unwrap();
+    assert_eq!(machine.runtime().mesh().region(), None);
+    run(&mut machine, "enter down down enter wait:5000");
+    let region = machine.runtime().mesh().region();
+    assert!(region.is_some());
+    // An owner that is already known does not change it.
+    let machine = boot(machine.power_off());
+    assert_eq!(machine.runtime().mesh().region(), region);
 }

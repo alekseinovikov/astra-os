@@ -93,8 +93,10 @@ change to keep the cursor visible. `apps/notes` shows all of it, including
   For something that must happen in the background, use the one alarm:
   `ctx.set_alarm(delay)` sends `Event::Alarm`. `apps/clock` shows how.
 - `ctx.send_message(to, text)` sends over the mesh, to a person or a channel.
-  `ctx.join_channel(name)` and `ctx.leave_channel(id)` change the channels. `apps/mesh`
-  shows how, and what becomes of a message.
+  `ctx.set_region(region)` and `ctx.set_owner_name(name)` set the mesh up.
+  `ctx.mark_read(chat)` notes that the user has seen a chat, and `ctx.announce(reach)`
+  makes the owner known. `ctx.join_channel(name)` and `ctx.leave_channel(id)` change the
+  channels. `apps/mesh` shows how, and what becomes of a message.
 - State is resident in SRAM even while the application is stopped. Keep it small.
 - Fonts contain Latin-1 and Cyrillic letters. Other characters, such as emoji, are
   drawn as a box.

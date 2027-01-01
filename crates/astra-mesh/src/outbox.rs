@@ -3,7 +3,7 @@ use core::time::Duration;
 use astra_hal::{system::Radio, time::Timestamp};
 use heapless::{String, Vec};
 
-use crate::{ChannelId, Decoder, Frame, compose::MAX_TEXT};
+use crate::{ChannelId, Decoder, Frame, Limits, compose::MAX_TEXT};
 
 /// Messages that wait to be sent or confirmed.
 pub const MAX_OUTGOING: usize = 4;
@@ -160,7 +160,7 @@ impl Outbox {
 /// Symbols before a packet, as many as MeshCore uses up to spreading factor 8.
 const PREAMBLE: u32 = 32;
 
-/// How long it takes to send a frame, with a coding rate of 4/8. From the datasheet
+/// How long it takes to send a frame, from the datasheet
 /// of the SX1262, section 6.1.4.
 pub fn airtime(radio: &Radio, length: usize) -> Duration {
     let sf = u32::from(radio.spreading_factor);
@@ -169,34 +169,39 @@ pub fn airtime(radio: &Radio, length: usize) -> Duration {
     // Header with 20 bits, checksum with 16.
     let bits = (8 * length as u32 + 16 + 20 + 8).saturating_sub(4 * sf);
     let per_block = 4 * (sf - if slow { 2 } else { 0 });
-    let symbols = PREAMBLE + 8 + bits.div_ceil(per_block) * 8;
+    let symbols = PREAMBLE + 8 + bits.div_ceil(per_block) * u32::from(radio.coding_rate);
     symbol * symbols + symbol * 17 / 4
 }
 
 /// Keeps to the time that the rules allow for sending.
-///
-/// In 869.4 to 869.65 MHz that is 10 % of every hour, 360 s. This allows at most 60 s
-/// at once and 5 % after that, together 240 s in the busiest hour.
 #[derive(Clone, Copy, Debug)]
 pub struct Airtime {
+    limits: Limits,
     left: Duration,
     updated: Timestamp,
 }
 
 impl Airtime {
-    const LIMIT: Duration = Duration::from_secs(60);
-
     /// The full allowance.
-    pub const fn new() -> Self {
+    pub const fn new(limits: Limits) -> Self {
         Self {
-            left: Self::LIMIT,
+            limits,
+            left: limits.at_once,
             updated: Timestamp::BOOT,
         }
     }
 
+    /// Changes the limits. What was used stays used.
+    pub fn set_limits(&mut self, limits: Limits) {
+        let used = self.limits.at_once.saturating_sub(self.left);
+        self.limits = limits;
+        self.left = limits.at_once.saturating_sub(used);
+    }
+
     /// Whether so much time is left.
     pub fn has(&mut self, time: Duration, now: Timestamp) -> bool {
-        self.left = (self.left + now.since(self.updated) / 20).min(Self::LIMIT);
+        let gained = now.since(self.updated) / self.limits.one_in;
+        self.left = (self.left + gained).min(self.limits.at_once);
         self.updated = now;
         self.left >= time
     }
@@ -208,12 +213,6 @@ impl Airtime {
     }
 }
 
-impl Default for Airtime {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,6 +221,7 @@ mod tests {
         frequency_hz: 869_618_000,
         bandwidth_hz: 62_500,
         spreading_factor: 8,
+        coding_rate: 8,
     };
 
     #[test]
@@ -241,7 +241,7 @@ mod tests {
 
     #[test]
     fn never_exceeds_the_allowed_time() {
-        let mut allowance = Airtime::new();
+        let mut allowance = Airtime::new(crate::Region::europe().limits.unwrap());
         let packet = Duration::from_millis(1700);
         let mut sent = Duration::ZERO;
         for second in 0..3600 {

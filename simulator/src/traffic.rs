@@ -7,18 +7,10 @@ use aes::{
     Aes128,
     cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit},
 };
-use astra_hal::system::Radio;
 use astra_mesh::{Decoder, Identity, MAX_FRAME, PUBLIC_KEY, Signal};
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256, Sha512};
-
-/// What the simulated radio is tuned to: the settings MeshCore uses in Europe.
-pub const RADIO: Radio = Radio {
-    frequency_hz: 869_618_000,
-    bandwidth_hz: 62_500,
-    spreading_factor: 8,
-};
 
 /// 1 January 2027. Only the order matters.
 const TIME: u32 = 1_798_761_600;
@@ -84,14 +76,15 @@ pub const OWNER: &str = "Alex";
 /// Number of the owner's node.
 const OWNER_NODE: u8 = 9;
 
+/// The invented keys of the owner.
+pub fn identity() -> Identity {
+    Identity::generate(&[OWNER_NODE; 32])
+}
+
 /// A decoder with the invented keys of the owner. The contacts come from adverts.
 pub fn decoder() -> Decoder {
-    let (public, private) = keys(OWNER_NODE);
-    let file = [&public[..], &private].concat();
     let mut decoder = Decoder::new();
-    if let Some(identity) = Identity::from_meshcore(&file) {
-        decoder.set_identity(identity, OWNER.chars().collect());
-    }
+    decoder.set_identity(identity(), OWNER.chars().collect());
     decoder
 }
 

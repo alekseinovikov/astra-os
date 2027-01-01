@@ -5,7 +5,9 @@ use astra_hal::{
     time::Timestamp,
 };
 
-use astra_mesh::{Channel, ChannelId, MAX_CHANNELS, MAX_JOINED, MAX_TEXT, MeshLog, Recipient};
+use astra_mesh::{
+    Channel, ChannelId, MAX_CHANNELS, MAX_JOINED, MAX_TEXT, MeshLog, Reach, Recipient, Region,
+};
 
 use crate::{
     AppEntry, AppId, Settings, TimerId,
@@ -35,11 +37,16 @@ pub struct SystemView<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TimerError;
 
+/// Longest name of the owner in bytes, so that it fits into an advert.
+pub const MAX_OWNER_NAME: usize = 31;
+
 /// Why a message cannot be sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SendError {
-    /// There is no radio.
+    /// There is no radio, or the region is not chosen.
     NoRadio,
+    /// The rules for sending in this region are not known.
+    ListenOnly,
     /// The keys of the owner are not known.
     NoKeys,
     /// The text is empty.
@@ -129,9 +136,7 @@ impl<'a> AppContext<'a> {
     /// [`Delivery`](astra_mesh::Delivery) shows what becomes of it. A later request in
     /// the same callback replaces an earlier one.
     pub fn send_message(&mut self, to: Recipient, text: &str) -> Result<(), SendError> {
-        if self.view.status.radio.is_none() {
-            return Err(SendError::NoRadio);
-        }
+        self.check_radio()?;
         let owner = self.view.mesh.owner().ok_or(SendError::NoKeys)?;
         if text.is_empty() {
             return Err(SendError::Empty);
@@ -146,6 +151,51 @@ impl<'a> AppContext<'a> {
         let text = text.try_into().map_err(|_| SendError::TooLong)?;
         self.requests.message = Some((to, text));
         Ok(())
+    }
+
+    fn check_radio(&self) -> Result<(), SendError> {
+        if self.view.status.radio.is_none() {
+            return Err(SendError::NoRadio);
+        }
+        let region = self.view.mesh.region();
+        if region.is_some_and(|r| r.limits.is_none()) {
+            return Err(SendError::ListenOnly);
+        }
+        Ok(())
+    }
+
+    /// Changes the region, which decides about the settings of the radio and about what
+    /// may be sent. The system remembers it.
+    pub fn set_region(&mut self, region: &'static Region) {
+        self.requests.region = Some(region);
+    }
+
+    /// Changes the name of the owner on the mesh, at most [`MAX_OWNER_NAME`] bytes. The
+    /// first time, this also creates the keys. Returns `false` if the name is empty or
+    /// too long. Soon after that, [`MeshLog::owner`](astra_mesh::MeshLog::owner) changes.
+    #[must_use]
+    pub fn set_owner_name(&mut self, name: &str) -> bool {
+        let name = name.trim();
+        let fits = !name.is_empty() && name.len() <= MAX_OWNER_NAME;
+        if fits {
+            self.requests.owner = name.try_into().ok();
+        }
+        fits
+    }
+
+    /// Tells other nodes the owner's name and public key, so that they can write to the
+    /// owner. [`MeshLog::announced`](astra_mesh::MeshLog::announced) shows what becomes
+    /// of it.
+    pub fn announce(&mut self, reach: Reach) -> Result<(), SendError> {
+        self.check_radio()?;
+        self.view.mesh.owner().ok_or(SendError::NoKeys)?;
+        self.requests.announce = Some(reach);
+        Ok(())
+    }
+
+    /// Notes that the user has seen all messages of a chat.
+    pub fn mark_read(&mut self, chat: Recipient) {
+        self.requests.read = Some(chat);
     }
 
     /// Joins the channel whose key is made from this name, after the callback. The

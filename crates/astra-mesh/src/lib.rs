@@ -9,6 +9,7 @@
 //! leave something open, this follows the source code there.
 #![cfg_attr(not(test), no_std)]
 
+mod book;
 mod channels;
 mod compose;
 mod decoder;
@@ -17,16 +18,19 @@ mod log;
 mod outbox;
 mod packet;
 mod payload;
+mod region;
 mod station;
 
+pub use book::{BOOK_VERSION, OwnerRecord, read_channels, read_contacts, write_contacts};
 pub use channels::{Channel, ChannelId, Channels, Joined, MAX_CHANNELS, MAX_JOINED, PUBLIC_KEY};
-pub use compose::{Frame, MAX_TEXT};
+pub use compose::{Frame, MAX_TEXT, Reach};
 pub use decoder::{Content, Decoder, Received, Signal};
 pub use direct::{Contact, Identity, MAX_CONTACTS, contact_time, owner_name};
 pub use log::{
-    HeardNode, LoggedMessage, MAX_LISTED_CONTACTS, MAX_MESSAGES, MAX_NODES, MeshLog, Way,
+    HeardNode, LoggedMessage, MAX_CHAT, MAX_LISTED_CONTACTS, MAX_MESSAGES, MAX_NODES, MeshLog, Way,
 };
 pub use outbox::{Airtime, Delivery, MAX_OUTGOING, Outgoing, Recipient, airtime};
 pub use packet::{Kind, MAX_FRAME, Packet};
 pub use payload::{Addressee, Advert, Message, NodeKind, Position};
-pub use station::{Station, Task};
+pub use region::{Limits, Region};
+pub use station::{ANNOUNCEMENT, Station, Task};

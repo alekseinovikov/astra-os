@@ -12,7 +12,7 @@ use crate::channels::{ChannelId, Channels};
 pub(crate) const KEY: usize = 32;
 const SIGNATURE: usize = 64;
 /// MeshCore ignores what goes beyond this, also when checking the signature.
-const MAX_APP_DATA: usize = 32;
+pub(crate) const MAX_APP_DATA: usize = 32;
 const BLOCK: usize = 16;
 
 /// What a node says it is.
@@ -69,6 +69,16 @@ impl NodeKind {
             3 => Self::Room,
             4 => Self::Sensor,
             _ => Self::Other,
+        }
+    }
+
+    pub(crate) fn number(self) -> u8 {
+        match self {
+            Self::Chat => 1,
+            Self::Repeater => 2,
+            Self::Room => 3,
+            Self::Sensor => 4,
+            Self::Other => 0,
         }
     }
 }

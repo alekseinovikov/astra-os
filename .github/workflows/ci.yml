@@ -34,7 +34,7 @@ jobs:
       - run: cargo test --locked
       - run: cargo test --locked -p simulator --features example --test example
       - name: Headless run
-        run: cargo run --locked -p simulator -- --script "enter type:6*7 enter shot:target/calculator.png"
+        run: cargo run --locked -p simulator -- --script "down enter type:6*7 enter shot:target/calculator.png"
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

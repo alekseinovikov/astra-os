@@ -59,7 +59,15 @@ application registration.
   - [x] Sending and confirming messages, in the simulator
   - [x] Transmitting on the device: a node in #test answered
   - [ ] Confirmations on the device, in both directions
-  - [ ] A chat for each person instead of one list
+  - [x] Chats that survive a restart
+  - [x] Keys, contacts and channels in our own format, imported once
+  - [x] Announcing the owner, in the simulator
+  - [x] Import on the device
+  - [x] Announcing on the device: a repeater passed it on
+  - [ ] Chats and their history on the device
+  - [x] Regions, and setting up a device that never had MeshCore, in the simulator and
+        QEMU
+  - [ ] The same on a device
   - [ ] Typing Cyrillic
 - v0.8 Background services
 - v0.9 Reliability

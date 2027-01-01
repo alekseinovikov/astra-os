@@ -27,6 +27,8 @@ Options:
   --clock HH:MM      Simulated time at boot, or `none`
                      (default: host time in a window, 14:32 in a script)
   --radio none       Simulate a device without a radio
+  --new              Simulate a device that was never set up for the mesh. Its
+                     name is forgotten at the end
   --storage WHERE    Where saved state is kept: a directory, `memory` or
                      `none` (default: ./simulator-data in a window,
                      memory in a script)
@@ -85,8 +87,9 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
                 if value()? != "none" {
                     return Err("--radio must be `none`".into());
                 }
-                config.radio = None;
+                config.radio = false;
             }
+            "--new" => config.new = true,
             "--clock" => {
                 clock_given = true;
                 config.clock = optional(&value()?, |v| {

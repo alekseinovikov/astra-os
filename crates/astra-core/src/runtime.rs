@@ -8,7 +8,8 @@ use astra_hal::{
     time::Timestamp,
 };
 use astra_mesh::{
-    Channel, Contact, Delivery, Joined, MAX_OUTGOING, MeshLog, Outgoing, Received, Way,
+    Channel, Contact, Delivery, Joined, MAX_MESSAGES, MAX_OUTGOING, MeshLog, Outgoing, Reach,
+    Received, Region, Way,
 };
 use astra_sdk::{
     Action, AppContext, AppEntry, AppError, AppId, AppMetadata, AppState, Application, Brightness,
@@ -20,9 +21,9 @@ use astra_ui::{Ui, widgets};
 use heapless::{Deque, String, Vec};
 
 use crate::{
-    Compositor, EventQueue, QueueFull,
+    Compositor, EventQueue, QueueFull, history,
     keyboard::{Intent, Keyboard},
-    persistence::{Persistence, SYSTEM},
+    persistence::{HISTORY, Persistence, SYSTEM},
 };
 
 /// Maximum number of registered applications.
@@ -97,6 +98,12 @@ pub struct Runtime<R, S, M = MeshLog> {
     mesh: M,
     /// Messages that the platform has not taken yet.
     outgoing: Deque<Outgoing, MAX_OUTGOING>,
+    /// An announcement that the platform has not taken yet.
+    announcement: Option<Reach>,
+    /// A name of the owner that the platform has not taken yet.
+    new_owner: Option<heapless::String<32>>,
+    /// The platform does not know the region yet.
+    region_changed: bool,
     /// The platform does not know the joined channels yet.
     channels_changed: bool,
     settings: Settings,
@@ -145,6 +152,9 @@ impl<R: AppRegistry, S: Storage, M: BorrowMut<MeshLog>> Runtime<R, S, M> {
             status: SystemStatus::default(),
             mesh,
             outgoing: Deque::new(),
+            announcement: None,
+            new_owner: None,
+            region_changed: true,
             channels_changed: true,
             settings: Settings::default(),
             sent_brightness: None,
@@ -189,9 +199,38 @@ impl<R: AppRegistry, S: Storage, M: BorrowMut<MeshLog>> Runtime<R, S, M> {
     }
 
     /// Tells that messages to the owner can be read, and the owner's name on the mesh.
+    ///
+    /// An owner without a region comes from MeshCore, or from a version that knew only
+    /// Europe. This is the region then.
     pub fn set_mesh_owner(&mut self, name: heapless::String<32>) {
-        self.mesh.borrow_mut().set_owner(name);
+        let mesh = self.mesh.borrow_mut();
+        mesh.set_owner(name);
+        if mesh.region().is_none() {
+            // This needs no saving, because the next start concludes the same.
+            mesh.set_region(Region::europe());
+            self.region_changed = true;
+        }
         self.redraw = true;
+    }
+
+    fn set_region(&mut self, region: &'static Region) {
+        self.mesh.borrow_mut().set_region(region);
+        self.region_changed = true;
+        self.persistence.mark(SYSTEM, self.now);
+        self.redraw = true;
+    }
+
+    /// The region, if it has changed since the last call. Until there is one, the radio
+    /// has to stay off.
+    pub fn take_region(&mut self) -> Option<&'static Region> {
+        let changed = core::mem::take(&mut self.region_changed);
+        self.mesh.borrow().region().filter(|_| changed)
+    }
+
+    /// Takes a new name of the owner. The platform stores it, creates keys if there are
+    /// none, and then calls [`set_mesh_owner`](Self::set_mesh_owner).
+    pub fn take_new_owner(&mut self) -> Option<heapless::String<32>> {
+        self.new_owner.take()
     }
 
     /// Adds somebody to write to.
@@ -219,6 +258,12 @@ impl<R: AppRegistry, S: Storage, M: BorrowMut<MeshLog>> Runtime<R, S, M> {
         self.outgoing.pop_front()
     }
 
+    /// Takes a request to announce the owner. Report what becomes of it like for a
+    /// message, with the number [`ANNOUNCEMENT`](astra_mesh::ANNOUNCEMENT).
+    pub fn take_announcement(&mut self) -> Option<Reach> {
+        self.announcement.take()
+    }
+
     /// Tells how far a message got.
     pub fn set_delivery(&mut self, id: u32, delivery: Delivery) {
         self.mesh.borrow_mut().set_delivery(id, delivery);
@@ -235,6 +280,7 @@ impl<R: AppRegistry, S: Storage, M: BorrowMut<MeshLog>> Runtime<R, S, M> {
     pub fn tick(&mut self, now: Timestamp) {
         self.now = self.now.max(now);
         let now = self.now;
+        self.mark_history();
 
         while let Some(event) = self.queue.pop() {
             // Asked for every key, because the one before may have changed it.
@@ -265,6 +311,7 @@ impl<R: AppRegistry, S: Storage, M: BorrowMut<MeshLog>> Runtime<R, S, M> {
             self.save(slot);
         }
         self.apply_requests();
+        self.mark_history();
         if self.toast.as_ref().is_some_and(|t| t.expires <= now) {
             self.toast = None;
             self.redraw = true;
@@ -322,7 +369,8 @@ impl<R: AppRegistry, S: Storage, M: BorrowMut<MeshLog>> Runtime<R, S, M> {
         }
         // Applications may not navigate during shutdown.
         self.requests = Requests::default();
-        for slot in 0..=SYSTEM {
+        self.mark_history();
+        for slot in 0..=HISTORY {
             self.persistence.hurry(slot, self.now);
         }
         while let Some(slot) = self.persistence.due(self.now) {
@@ -338,7 +386,7 @@ impl<R: AppRegistry, S: Storage, M: BorrowMut<MeshLog>> Runtime<R, S, M> {
 
     fn restore(&mut self) {
         let settings = &mut self.settings;
-        let channels = &mut self.mesh.borrow_mut().channels;
+        let mesh = self.mesh.borrow_mut();
         let result = self
             .persistence
             .load(SYSTEM, SYSTEM_DOCUMENT, |version, data| {
@@ -350,7 +398,12 @@ impl<R: AppRegistry, S: Storage, M: BorrowMut<MeshLog>> Runtime<R, S, M> {
                         let name = data.str()?.chars().collect();
                         names.push(name).map_err(|_| StateError)?;
                     }
-                    channels.set_joined(&names);
+                    mesh.channels.set_joined(&names);
+                }
+                if version >= 4
+                    && let Some(region) = Region::by_id(data.u8()?)
+                {
+                    mesh.set_region(region);
                 }
                 *settings = loaded;
                 Ok(())
@@ -359,6 +412,21 @@ impl<R: AppRegistry, S: Storage, M: BorrowMut<MeshLog>> Runtime<R, S, M> {
             self.requests.set_notification("Settings could not be read");
         }
         self.keyboard.set_speed(repeat_speed(&self.settings));
+
+        let mesh = self.mesh.borrow_mut();
+        let mut damaged = false;
+        for place in 0..MAX_MESSAGES as u8 {
+            let name = history::document(place);
+            let result = self.persistence.load(HISTORY, &name, |version, data| {
+                mesh.restore(place, history::load(version, data)?);
+                Ok(())
+            });
+            damaged |= result.is_err();
+        }
+        if damaged {
+            self.requests
+                .set_notification("Some messages could not be read");
+        }
 
         for (index, entry) in self.entries.iter().enumerate() {
             let Some(app) = self.registry.get_mut(index) else {
@@ -380,15 +448,19 @@ impl<R: AppRegistry, S: Storage, M: BorrowMut<MeshLog>> Runtime<R, S, M> {
         let (name, saved) = if slot == SYSTEM {
             let settings = &self.settings;
             let joined = self.mesh.borrow().channels.joined();
+            let region = self.mesh.borrow().region().map_or(0, |r| r.id);
             let version = Settings::VERSION;
             let saved = self
                 .persistence
                 .store(slot, SYSTEM_DOCUMENT, version, now, |out| {
                     settings.save(out)?;
                     out.u8(joined.len() as u8)?;
-                    joined.iter().try_for_each(|name| out.str(name))
+                    joined.iter().try_for_each(|name| out.str(name))?;
+                    out.u8(region)
                 });
             ("Settings", saved)
+        } else if slot == HISTORY {
+            ("Messages", self.save_history())
         } else {
             let Some(app) = self.registry.get(slot) else {
                 return;
@@ -404,6 +476,31 @@ impl<R: AppRegistry, S: Storage, M: BorrowMut<MeshLog>> Runtime<R, S, M> {
             self.requests
                 .set_notification(format_args!("{name}: could not be saved"));
         }
+    }
+
+    /// Has changed messages stored soon.
+    fn mark_history(&mut self) {
+        if !self.persistence.is_pending(HISTORY) && self.mesh.borrow().unsaved().is_some() {
+            self.persistence.mark(HISTORY, self.now);
+        }
+    }
+
+    /// Stores every message that has changed. After an error the rest is tried later.
+    fn save_history(&mut self) -> bool {
+        let mesh = self.mesh.borrow_mut();
+        while let Some((place, message)) = mesh.unsaved() {
+            let name = history::document(place);
+            let result =
+                self.persistence
+                    .store(HISTORY, &name, history::VERSION, self.now, |out| {
+                        history::save(message, out)
+                    });
+            if !self.persistence.is_saved(HISTORY) {
+                return result;
+            }
+            mesh.set_saved(place);
+        }
+        true
     }
 
     /// Identifier of the application in the foreground.
@@ -506,6 +603,10 @@ impl<R: AppRegistry, S: Storage, M: BorrowMut<MeshLog>> Runtime<R, S, M> {
         self.requests.settings = None;
         self.requests.message = None;
         self.requests.channel = None;
+        self.requests.read = None;
+        self.requests.announce = None;
+        self.requests.region = None;
+        self.requests.owner = None;
         self.apply_requests();
     }
 
@@ -530,6 +631,21 @@ impl<R: AppRegistry, S: Storage, M: BorrowMut<MeshLog>> Runtime<R, S, M> {
             self.settings = settings;
             self.keyboard.set_speed(repeat_speed(&settings));
             self.persistence.mark(SYSTEM, self.now);
+            self.redraw = true;
+        }
+        if let Some(region) = self.requests.region.take() {
+            self.set_region(region);
+        }
+        if let Some(name) = self.requests.owner.take() {
+            self.new_owner = Some(name);
+        }
+        if let Some(reach) = self.requests.announce.take() {
+            self.mesh.borrow_mut().record_announcement(self.now);
+            self.announcement = Some(reach);
+            self.redraw = true;
+        }
+        if let Some(chat) = self.requests.read.take() {
+            self.mesh.borrow_mut().mark_read(chat);
             self.redraw = true;
         }
         if let Some(request) = self.requests.channel.take() {

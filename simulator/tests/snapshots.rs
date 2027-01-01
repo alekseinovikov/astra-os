@@ -48,18 +48,18 @@ fn launcher_with_running_application() {
         battery,
         ..Config::default()
     };
-    check("launcher-running", config, "enter type:1 home");
+    check("launcher-running", config, "down enter type:1 home");
 }
 
 #[test]
 fn calculator_typing() {
-    let steps = "enter type:(12+3)*4 enter type:/7 enter type:2*(3+4";
+    let steps = "down enter type:(12+3)*4 enter type:/7 enter type:2*(3+4";
     check("calculator-typing", Config::default(), steps);
 }
 
 #[test]
 fn calculator_result() {
-    let steps = "enter type:0.1+0.2 enter type:1/3 enter type:*3 enter type:-1/7000 enter";
+    let steps = "down enter type:0.1+0.2 enter type:1/3 enter type:*3 enter type:-1/7000 enter";
     check("calculator-result", Config::default(), steps);
 }
 
@@ -68,13 +68,13 @@ fn calculator_error() {
     check(
         "calculator-error",
         Config::default(),
-        "enter type:8/(2-2) enter",
+        "down enter type:8/(2-2) enter",
     );
 }
 
 #[test]
 fn calculator_longest_input() {
-    let steps = "enter type:9999999999999999999*9999999999999 enter \
+    let steps = "down enter type:9999999999999999999*9999999999999 enter \
                  type:-88888888888888888888888888888888888 enter";
     check("calculator-long", Config::default(), steps);
 }
@@ -136,11 +136,11 @@ fn launcher_amber_theme() {
 
 #[test]
 fn calculator_editing() {
-    let steps = "enter type:1/3 enter type:*(4+5) left left left";
+    let steps = "down enter type:1/3 enter type:*(4+5) left left left";
     check("calculator-editing", Config::default(), steps);
 }
 
-const TWO_NOTES: &str = "down enter enter type:Shopping enter type:milk esc \
+const TWO_NOTES: &str = "down down enter enter type:Shopping enter type:milk esc \
                          up enter type:An-exceptionally-long-title-that-cannot-fit esc";
 
 #[test]
@@ -152,7 +152,7 @@ fn notes_list() {
 #[test]
 fn notes_warn_about_missing_storage() {
     let machine = Machine::boot_with(Config::default(), HostStorage::None).unwrap();
-    compare("notes-empty", machine, "down enter");
+    compare("notes-empty", machine, "down down enter");
 }
 
 #[test]
@@ -160,14 +160,14 @@ fn notes_editor() {
     let words = "type:Astra space type:wraps space type:long space type:lines space \
                  type:between space type:whole space type:words. enter enter type:Second space \
                  type:paragraph up up left left wait:3000";
-    let steps = format!("down enter enter {words}");
+    let steps = format!("down down enter enter {words}");
     check("notes-editor", Config::default(), &steps);
 }
 
 #[test]
 fn notes_editor_scrolls_to_the_cursor() {
     let lines: String = (1..=14).map(|n| format!("type:line{n} enter ")).collect();
-    let steps = format!("down enter enter {lines} wait:3000");
+    let steps = format!("down down enter enter {lines} wait:3000");
     check("notes-scrolled", Config::default(), &steps);
 }
 
@@ -188,7 +188,7 @@ fn simulated_time_is_deterministic() {
     assert!(run() == run());
 }
 
-const CLOCK: &str = "down down enter";
+const CLOCK: &str = "down down down enter";
 
 #[test]
 fn clock() {
@@ -240,44 +240,50 @@ fn timer_ends_in_the_background() {
     check("clock-timer-background", Config::default(), &steps);
 }
 
-const MESH: &str = "down down down enter";
+const MESH: &str = "enter";
 const ALL_PACKETS: &str = "packet packet packet packet packet packet packet packet packet packet \
                            packet packet";
 
 #[test]
-fn mesh_messages() {
+fn mesh_chats() {
     let steps = format!("{MESH} packet packet wait:180000 {ALL_PACKETS} down");
-    check("mesh-messages", Config::default(), &steps);
+    check("mesh-chats", Config::default(), &steps);
 }
 
 #[test]
-fn mesh_message() {
-    let steps = format!("{MESH} {ALL_PACKETS} down down enter wait:180000");
-    check("mesh-message", Config::default(), &steps);
+fn mesh_chat() {
+    let steps = format!("{MESH} {ALL_PACKETS} enter wait:180000");
+    check("mesh-chat", Config::default(), &steps);
+}
+
+#[test]
+fn mesh_chat_scrolled() {
+    let steps = format!("{MESH} {ALL_PACKETS} enter up up up up up up");
+    check("mesh-chat-scrolled", Config::default(), &steps);
 }
 
 #[test]
 fn mesh_nodes() {
-    let steps = format!("{MESH} right right {ALL_PACKETS} wait:3000 down down");
+    let steps = format!("{MESH} right right right {ALL_PACKETS} wait:3000 down down");
     check("mesh-nodes", Config::default(), &steps);
 }
 
 #[test]
 fn mesh_node() {
-    let steps = format!("{MESH} right right packet enter wait:120000");
+    let steps = format!("{MESH} right right right packet enter wait:120000");
     check("mesh-node", Config::default(), &steps);
 }
 
 #[test]
 fn mesh_radio() {
-    let steps = format!("{MESH} {ALL_PACKETS} right right right");
+    let steps = format!("{MESH} {ALL_PACKETS} right right right right");
     check("mesh-radio", Config::default(), &steps);
 }
 
 #[test]
 fn mesh_without_a_radio() {
     let config = Config {
-        radio: None,
+        radio: false,
         ..Config::default()
     };
     // The packet is lost.
@@ -296,23 +302,23 @@ fn mesh_message_in_cyrillic_with_an_emoji() {
     check("mesh-cyrillic", Config::default(), &steps);
 }
 
-#[test]
-fn mesh_message_to_the_owner() {
-    let steps = format!("{MESH} {ALL_PACKETS} down enter");
-    check("mesh-to-owner", Config::default(), &steps);
-}
-
 const DRAFT: &str = "type:On space type:my space type:way!";
 
 #[test]
-fn mesh_recipients() {
+fn mesh_channels() {
     let steps = format!("{MESH} {ALL_PACKETS} right down");
-    check("mesh-recipients", Config::default(), &steps);
+    check("mesh-channels", Config::default(), &steps);
+}
+
+#[test]
+fn mesh_people() {
+    let steps = format!("{MESH} {ALL_PACKETS} right right down");
+    check("mesh-people", Config::default(), &steps);
 }
 
 #[test]
 fn mesh_draft() {
-    let steps = format!("{MESH} {ALL_PACKETS} right down down down enter {DRAFT}");
+    let steps = format!("{MESH} {ALL_PACKETS} right right down enter {DRAFT}");
     check("mesh-draft", Config::default(), &steps);
 }
 
@@ -329,17 +335,53 @@ fn mesh_test_channel() {
 }
 
 #[test]
-fn mesh_sent_messages() {
-    let steps = format!(
-        "{MESH} {ALL_PACKETS} right down down down enter {DRAFT} enter wait:3000 \
-         right down enter {DRAFT} enter wait:60000 right up up up up enter {DRAFT} enter wait:3000"
-    );
-    check("mesh-sent", Config::default(), &steps);
+fn mesh_chat_with_a_person() {
+    let steps = format!("{MESH} {ALL_PACKETS} down enter enter {DRAFT} enter wait:3000");
+    check("mesh-person", Config::default(), &steps);
 }
 
 #[test]
-fn mesh_sent_message() {
-    let steps =
-        format!("{MESH} {ALL_PACKETS} right down down down enter {DRAFT} enter wait:3000 enter");
-    check("mesh-delivered", Config::default(), &steps);
+fn mesh_message_that_nobody_confirmed() {
+    let steps = format!(
+        "{MESH} {ALL_PACKETS} right right down enter {DRAFT} enter wait:60000 esc left left"
+    );
+    check("mesh-failed", Config::default(), &steps);
+}
+
+#[test]
+fn mesh_announce() {
+    let steps = format!("{MESH} {ALL_PACKETS} right right right right enter right");
+    check("mesh-announce", Config::default(), &steps);
+}
+
+fn new() -> Config {
+    Config {
+        new: true,
+        ..Config::default()
+    }
+}
+
+#[test]
+fn mesh_regions() {
+    let steps = format!("{MESH} down down down down down down down down down down");
+    check("mesh-regions", new(), &steps);
+}
+
+#[test]
+fn mesh_name() {
+    check("mesh-name", new(), &format!("{MESH} enter type:Alex"));
+}
+
+#[test]
+fn mesh_listen_only() {
+    let steps = format!(
+        "{MESH} {} enter type:Alex enter right right right right down down packet packet",
+        ["down"; 12].join(" ")
+    );
+    check("mesh-listen-only", new(), &steps);
+}
+
+#[test]
+fn mesh_without_a_region() {
+    check("mesh-no-region", new(), &format!("{MESH} esc"));
 }

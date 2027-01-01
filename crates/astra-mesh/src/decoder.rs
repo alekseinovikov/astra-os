@@ -2,7 +2,7 @@ use heapless::{String, Vec};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    Frame, Recipient,
+    Frame, Reach, Recipient,
     channels::Channels,
     compose::{channel_text, code_after_path},
     direct::{Contact, Identity, Owner},
@@ -65,6 +65,8 @@ pub struct Decoder {
     pub channels: Channels,
     /// Confirmation of the latest message to the owner.
     reply: Option<Frame>,
+    /// Somebody was heard who is new or has a new name.
+    contacts_changed: bool,
 }
 
 impl Default for Decoder {
@@ -82,6 +84,7 @@ impl Decoder {
             owner: None,
             channels: Channels::default(),
             reply: None,
+            contacts_changed: false,
         }
     }
 
@@ -95,6 +98,25 @@ impl Decoder {
             name,
             contacts: Vec::new(),
         });
+    }
+
+    /// Whether messages can be written and read.
+    pub fn has_identity(&self) -> bool {
+        self.owner.is_some()
+    }
+
+    /// Changes the name of the owner. Returns `false` without an identity.
+    pub fn set_name(&mut self, name: String<32>) -> bool {
+        let Some(owner) = &mut self.owner else {
+            return false;
+        };
+        owner.name = name;
+        true
+    }
+
+    /// Whether the contacts were changed by adverts since the last call.
+    pub fn take_contacts_changed(&mut self) -> bool {
+        core::mem::take(&mut self.contacts_changed)
     }
 
     /// Adds somebody whose messages can be read. Returns `false` without an identity
@@ -146,6 +168,13 @@ impl Decoder {
         Some((frame, code))
     }
 
+    /// Builds an announcement of the owner. `None` without an identity.
+    pub fn announce(&mut self, time: u32, reach: Reach) -> Option<Frame> {
+        let frame = self.owner.as_ref()?.announce(time, reach)?;
+        self.remember(&frame);
+        Some(frame)
+    }
+
     /// Other nodes will pass on what we send. It is nothing new then.
     fn remember(&mut self, frame: &Frame) {
         if let Some(packet) = Packet::parse(frame) {
@@ -175,14 +204,19 @@ impl Decoder {
         }
         match packet.kind {
             Kind::Advert => match Advert::parse(packet.payload) {
+                // From before the last start, still on its way.
+                Some(advert) if self.is_owner(&advert.key) => Content::Repeated,
                 Some(advert) => {
                     // Whoever was heard can write. MeshCore adds them as well.
                     if matches!(advert.kind, NodeKind::Chat | NodeKind::Room) {
-                        self.add_contact(Contact {
+                        let contact = Contact {
                             key: advert.key,
                             name: advert.name.clone(),
                             kind: advert.kind,
-                        });
+                        };
+                        if !self.contacts().contains(&contact) && self.add_contact(contact) {
+                            self.contacts_changed = true;
+                        }
                     }
                     Content::Node(advert)
                 }
@@ -213,6 +247,11 @@ impl Decoder {
             }
             _ => Content::Other(packet.kind),
         }
+    }
+
+    fn is_owner(&self, key: &[u8; 32]) -> bool {
+        let owner = self.owner.as_ref();
+        owner.is_some_and(|o| o.identity.public() == key)
     }
 
     fn direct(&mut self, packet: &Packet<'_>) -> Content {

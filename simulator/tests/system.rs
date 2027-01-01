@@ -21,10 +21,10 @@ fn every_application_opens_and_closes() {
     let mut machine = boot();
     let home = machine.screen().pixels().to_vec();
     for (downs, id) in [
-        (0, "astra.calculator"),
-        (1, "astra.notes"),
-        (2, "astra.clock"),
-        (3, "astra.mesh"),
+        (0, "astra.mesh"),
+        (1, "astra.calculator"),
+        (2, "astra.notes"),
+        (3, "astra.clock"),
         (4, "astra.system-info"),
         (5, "astra.settings"),
     ] {
@@ -46,7 +46,7 @@ fn launcher_selection_stops_at_the_ends_and_survives_launches() {
     let mut machine = boot();
     machine.tap(KeyCode::Up);
     machine.tap(KeyCode::Enter);
-    assert_eq!(active(&machine), "astra.calculator");
+    assert_eq!(active(&machine), "astra.mesh");
     machine.tap(KeyCode::Escape);
     (0..20).for_each(|_| machine.tap(KeyCode::Down));
     for _ in 0..2 {
@@ -107,6 +107,7 @@ fn the_launcher_is_idle_and_system_info_updates_once_per_second() {
 #[test]
 fn holding_a_key_repeats_in_virtual_time() {
     let mut machine = boot();
+    machine.tap(KeyCode::Down);
     machine.tap(KeyCode::Enter);
     let modifiers = Modifiers::default();
     machine.key(KeyCode::Char('7'), modifiers, KeyPhase::Pressed);
@@ -117,6 +118,7 @@ fn holding_a_key_repeats_in_virtual_time() {
     let held = machine.screen().pixels().to_vec();
 
     let mut other = boot();
+    other.tap(KeyCode::Down);
     other.tap(KeyCode::Enter);
     other.type_text("7777777");
     assert!(other.screen().pixels() == held);
@@ -152,7 +154,7 @@ fn a_theme_chosen_in_settings_applies_to_every_application() {
     assert_eq!(machine.screen().pixel(230, 121), Some(paper.background));
     (0..5).for_each(|_| machine.tap(KeyCode::Up));
     machine.tap(KeyCode::Enter);
-    assert_eq!(active(&machine), "astra.calculator");
+    assert_eq!(active(&machine), "astra.mesh");
     assert_eq!(machine.screen().pixel(230, 20), Some(paper.background));
 }
 
@@ -181,7 +183,7 @@ fn key_repeat_can_be_turned_off() {
 #[test]
 fn notes_survive_closing_the_application() {
     let mut machine = boot();
-    machine.tap(KeyCode::Down);
+    (0..2).for_each(|_| machine.tap(KeyCode::Down));
     machine.tap(KeyCode::Enter);
     assert_eq!(active(&machine), "astra.notes");
     machine.tap(KeyCode::Enter);
@@ -202,7 +204,7 @@ fn notes_survive_closing_the_application() {
 #[test]
 fn going_home_keeps_the_editor_open() {
     let mut machine = boot();
-    machine.tap(KeyCode::Down);
+    (0..2).for_each(|_| machine.tap(KeyCode::Down));
     machine.tap(KeyCode::Enter);
     machine.tap(KeyCode::Enter);
     machine.type_text("draft");
@@ -215,7 +217,7 @@ fn going_home_keeps_the_editor_open() {
 
 fn open_clock(pages: usize) -> Machine {
     let mut machine = boot();
-    (0..2).for_each(|_| machine.tap(KeyCode::Down));
+    (0..3).for_each(|_| machine.tap(KeyCode::Down));
     machine.tap(KeyCode::Enter);
     assert_eq!(active(&machine), "astra.clock");
     (0..pages).for_each(|_| machine.tap(KeyCode::Right));
@@ -236,7 +238,7 @@ fn a_countdown_ends_while_another_application_is_open() {
         let mut machine = start_countdown();
         machine.tap(leave);
         assert_eq!(active(&machine), "astra.launcher");
-        assert_eq!(machine.runtime().apps()[3].state, AppState::Suspended);
+        assert_eq!(machine.runtime().apps()[4].state, AppState::Suspended);
         (0..2).for_each(|_| machine.tap(KeyCode::Up));
         machine.tap(KeyCode::Enter);
         machine.advance(Duration::from_millis(9999));
@@ -273,7 +275,7 @@ fn opening_the_clock_ends_the_reminders() {
     assert_eq!(machine.runtime().next_deadline(), None);
     // Nothing is running any more, so ESC closes the application.
     machine.tap(KeyCode::Escape);
-    assert_eq!(machine.runtime().apps()[3].state, AppState::Stopped);
+    assert_eq!(machine.runtime().apps()[4].state, AppState::Stopped);
 }
 
 #[test]
@@ -354,11 +356,10 @@ fn packets_arrive_on_their_own_only_if_asked_to() {
     assert_eq!(packets(true), 12);
 }
 
-/// Opens Mesh at the page for writing, after everybody was heard.
+/// Opens Mesh at the page with the channels, after everybody was heard.
 fn mesh_to_write() -> Machine {
     let mut machine = boot();
     while machine.receive_next() {}
-    (0..3).for_each(|_| machine.tap(KeyCode::Down));
     machine.tap(KeyCode::Enter);
     assert_eq!(active(&machine), "astra.mesh");
     machine.tap(KeyCode::Right);
@@ -379,11 +380,16 @@ fn delivery(machine: &Machine) -> Delivery {
 #[test]
 fn a_message_reaches_whoever_is_there() {
     // Mari answers and Peter does not.
-    for (row, attempts, end) in [(3, 1, Delivery::Delivered), (4, 3, Delivery::Failed)] {
+    for (row, attempts, end) in [(0, 1, Delivery::Delivered), (1, 3, Delivery::Failed)] {
         let mut machine = mesh_to_write();
         let before = machine.transmitted().len();
+        machine.tap(KeyCode::Right);
         (0..row).for_each(|_| machine.tap(KeyCode::Down));
         machine.tap(KeyCode::Enter);
+        if row == 0 {
+            // There is a chat with Mari already.
+            machine.tap(KeyCode::Enter);
+        }
         machine.type_text("On my way");
         machine.tap(KeyCode::Enter);
         assert_eq!(delivery(&machine), Delivery::Sent);
@@ -398,7 +404,8 @@ fn a_message_reaches_whoever_is_there() {
 fn a_message_to_everybody_is_transmitted_once() {
     let mut machine = mesh_to_write();
     let before = machine.transmitted().len();
-    machine.tap(KeyCode::Enter);
+    // The chat, and then a draft.
+    (0..2).for_each(|_| machine.tap(KeyCode::Enter));
     machine.type_text("Hi");
     machine.tap(KeyCode::Enter);
     machine.advance(Duration::from_secs(120));
@@ -426,4 +433,93 @@ fn the_test_channel_answers() {
     machine.advance(Duration::from_secs(10));
     let answer = &machine.runtime().mesh().messages()[0];
     assert!(answer.text.contains("pong"), "{answer:?}");
+}
+
+#[test]
+fn the_owner_is_announced_on_request_only() {
+    let mut machine = mesh_to_write();
+    let before = machine.transmitted().len();
+    machine.advance(Duration::from_secs(3600));
+    assert_eq!(machine.transmitted().len(), before);
+    (0..3).for_each(|_| machine.tap(KeyCode::Right));
+    for key in [KeyCode::Enter, KeyCode::Right, KeyCode::Enter] {
+        machine.tap(key);
+    }
+    machine.advance(Duration::from_secs(1));
+    assert_eq!(machine.transmitted().len() - before, 1);
+    let (_, delivery) = machine.runtime().mesh().announced().unwrap();
+    assert_eq!(delivery, Delivery::Sent);
+}
+
+fn new_device() -> Machine {
+    let config = Config {
+        new: true,
+        ..Config::default()
+    };
+    let mut machine = Machine::boot(config).unwrap();
+    machine.tap(KeyCode::Enter);
+    machine
+}
+
+#[test]
+fn a_new_device_is_set_up_in_mesh() {
+    let mut machine = new_device();
+    assert!(machine.receive_next());
+    assert_eq!(machine.runtime().mesh().packets(), 0, "not tuned yet");
+    machine.tap(KeyCode::Enter);
+    machine.type_text("Robin");
+    machine.tap(KeyCode::Enter);
+    assert_eq!(machine.runtime().mesh().owner(), Some("Robin"));
+    assert!(machine.transmitted().is_empty(), "only when asked");
+    // Agree to be announced.
+    machine.tap(KeyCode::Enter);
+    machine.advance(Duration::from_secs(1));
+    assert_eq!(machine.transmitted().len(), 1);
+    // Now messages can be read and sent.
+    while machine.receive_next() {}
+    let messages = machine.runtime().mesh().messages();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.text.starts_with("Coming for tea"))
+    );
+    machine.advance(Duration::from_secs(5));
+    assert_eq!(machine.transmitted().len(), 2, "confirmed");
+}
+
+#[test]
+fn a_device_without_rules_for_its_region_never_transmits() {
+    let mut machine = new_device();
+    // Brazil.
+    (0..12).for_each(|_| machine.tap(KeyCode::Down));
+    machine.tap(KeyCode::Enter);
+    let region = machine.runtime().mesh().region().unwrap();
+    assert_eq!((region.name, region.limits), ("Brazil", None));
+    machine.type_text("Robin");
+    machine.tap(KeyCode::Enter);
+    while machine.receive_next() {}
+    assert!(!machine.runtime().mesh().messages().is_empty());
+    (0..4).for_each(|_| machine.tap(KeyCode::Right));
+    for key in [KeyCode::Enter, KeyCode::Right, KeyCode::Enter] {
+        machine.tap(key);
+    }
+    machine.advance(Duration::from_secs(60));
+    assert!(machine.transmitted().is_empty());
+}
+
+#[test]
+fn the_name_can_be_changed_later() {
+    let mut machine = mesh_to_write();
+    (0..3).for_each(|_| machine.tap(KeyCode::Right));
+    machine.tap(KeyCode::Down);
+    machine.tap(KeyCode::Enter);
+    (0..4).for_each(|_| machine.tap(KeyCode::Backspace));
+    machine.type_text("Robin");
+    machine.tap(KeyCode::Enter);
+    machine.tap(KeyCode::Escape);
+    assert_eq!(machine.runtime().mesh().owner(), Some("Robin"));
+    // The keys are still the same.
+    let (frame, signal) = simulator::traffic::to_owner(2, "Still you?");
+    machine.receive(&frame, signal);
+    assert_eq!(machine.runtime().mesh().messages()[0].text, "Still you?");
 }

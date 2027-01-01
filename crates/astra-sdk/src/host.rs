@@ -9,7 +9,7 @@ use core::{
 };
 
 use astra_hal::time::Timestamp;
-use astra_mesh::{ChannelId, MAX_TEXT, Recipient};
+use astra_mesh::{ChannelId, MAX_TEXT, Reach, Recipient, Region};
 use heapless::{String, Vec};
 
 use crate::{AppId, Settings, TimerError, TimerId};
@@ -54,6 +54,14 @@ pub struct Requests {
     pub message: Option<(Recipient, String<MAX_TEXT>)>,
     /// Channel to join or to leave.
     pub channel: Option<ChannelRequest>,
+    /// Where the device is used.
+    pub region: Option<&'static Region>,
+    /// Name of the owner on the mesh.
+    pub owner: Option<String<32>>,
+    /// Announce the owner on the mesh.
+    pub announce: Option<Reach>,
+    /// Chat that the user has seen.
+    pub read: Option<Recipient>,
     /// Change of the alarm: a new time, or `None` to cancel it.
     pub alarm: Option<Option<Timestamp>>,
 }

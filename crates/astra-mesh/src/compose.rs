@@ -12,7 +12,7 @@ use crate::{
     channels::Channel,
     direct::Owner,
     packet::{MAX_FRAME, Packet},
-    payload::KEY,
+    payload::{KEY, MAX_APP_DATA},
 };
 
 /// A whole packet.
@@ -23,6 +23,7 @@ pub const MAX_TEXT: usize = 160;
 
 const DIRECT_TEXT: u8 = 2;
 const ACK: u8 = 3;
+const ADVERT: u8 = 4;
 const CHANNEL_TEXT: u8 = 5;
 const PATH: u8 = 8;
 
@@ -30,6 +31,15 @@ const PATH: u8 = 8;
 fn flood(kind: u8) -> Option<Frame> {
     // No region, and a path of no nodes with one byte each.
     Frame::from_slice(&[kind << 2 | 1, 0]).ok()
+}
+
+/// How far an announcement goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// To whoever hears this device.
+    Nearby,
+    /// To the whole network. Every node passes it on.
+    Everybody,
 }
 
 /// Encrypts the text and adds it after a code of two bytes.
@@ -84,6 +94,36 @@ pub(crate) fn channel_text(channel: &Channel, name: &str, time: u32, text: &str)
 }
 
 impl Owner {
+    /// Tells others the name and the public key, so that they can write to the owner.
+    pub fn announce(&self, time: u32, reach: Reach) -> Option<Frame> {
+        // A person who has a name. The position is not given.
+        let mut about = Vec::<u8, MAX_APP_DATA>::from_slice(&[0x81]).ok()?;
+        for c in self.name.chars() {
+            let mut bytes = [0; 4];
+            if about
+                .extend_from_slice(c.encode_utf8(&mut bytes).as_bytes())
+                .is_err()
+            {
+                break;
+            }
+        }
+        let (key, time) = (self.identity.public(), time.to_le_bytes());
+        let mut signed = Vec::<u8, { KEY + 4 + MAX_APP_DATA }>::new();
+        for part in [&key[..], &time, &about] {
+            signed.extend_from_slice(part).ok()?;
+        }
+        let signature = self.identity.sign(&signed)?;
+        let mut frame = flood(ADVERT)?;
+        if reach == Reach::Nearby {
+            // A route of no nodes, so nobody passes it on.
+            frame[0] = ADVERT << 2 | 2;
+        }
+        for part in [&key[..], &time, &signature, &about] {
+            frame.extend_from_slice(part).ok()?;
+        }
+        Some(frame)
+    }
+
     /// A text for one contact, and the code that will confirm it.
     pub fn text(
         &self,

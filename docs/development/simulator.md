@@ -44,7 +44,9 @@ them again with `--script "... shot:docs/screenshots/<name>.png"`.
 The simulated radio hears an invented MeshCore network, `simulator/src/traffic.rs`. Its
 packets are signed and encrypted like real ones, one of them for the owner "Alex". In
 the window one arrives every 12 seconds. In a script, `packet` receives the next one
-and `packet:HEX` any other. `--radio none` simulates a device without a radio.
+and `packet:HEX` any other. `--radio none` simulates a device without a radio,
+and `--new` one that was never set up for the mesh.
 
 Nothing is transmitted for real. Mari confirms messages and Пётр never does.
 Whoever writes "test" in the channel #test gets an answer.
+Chats are saved like other state.

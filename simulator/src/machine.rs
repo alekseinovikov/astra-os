@@ -7,10 +7,10 @@ use astra_core::{BootError, Compositor, Runtime};
 use astra_hal::{
     display::Display,
     input::{KeyCode, KeyEvent, KeyPhase, Modifiers},
-    system::{Battery, PlatformInfo, Radio, SystemStatus, TimeOfDay},
+    system::{Battery, PlatformInfo, SystemStatus, TimeOfDay},
     time::Timestamp,
 };
-use astra_mesh::{Delivery, Frame, MeshLog, Signal, Station, Task};
+use astra_mesh::{Decoder, Delivery, Frame, MeshLog, Signal, Station, Task};
 use astra_ui::{embedded_graphics::pixelcolor::Rgb565, framebuffer::FrameBuffer};
 
 use crate::{HostStorage, traffic};
@@ -22,8 +22,10 @@ pub struct Config {
     pub battery: Option<Battery>,
     /// Wall clock at boot; it advances with virtual time.
     pub clock: Option<TimeOfDay>,
-    /// Simulated radio; `None` simulates a device without one.
-    pub radio: Option<Radio>,
+    /// Whether there is a simulated radio.
+    pub radio: bool,
+    /// A device that was never set up: without keys, a name and a region.
+    pub new: bool,
     /// Whether the packets of [`traffic`] arrive on their own.
     pub traffic: bool,
     /// Reported processor. Defaults to the host architecture, so tests that
@@ -42,7 +44,8 @@ impl Default for Config {
                 hour: 14,
                 minute: 32,
             }),
-            radio: Some(traffic::RADIO),
+            radio: true,
+            new: false,
             traffic: false,
             cpu: std::env::consts::ARCH,
         }
@@ -116,14 +119,19 @@ impl Machine {
             platform,
             now,
         )?;
-        runtime.set_mesh_owner(traffic::OWNER.chars().collect());
+        let decoder = if config.new {
+            Decoder::new()
+        } else {
+            runtime.set_mesh_owner(traffic::OWNER.chars().collect());
+            traffic::decoder()
+        };
         let mut machine = Self {
             runtime,
             compositor: Compositor::new(),
             screen: Screen::default(),
             config,
             now,
-            station: Station::new(traffic::decoder(), traffic::RADIO),
+            station: Station::new(decoder),
             transmitted: Vec::new(),
             answers: Vec::new(),
             packet: 0,
@@ -215,7 +223,8 @@ impl Machine {
 
     /// Receives a frame, if there is a radio.
     pub fn receive(&mut self, frame: &[u8], signal: Signal) {
-        if self.config.radio.is_some() {
+        // It hears nothing before it is tuned.
+        if self.config.radio && self.station.region().is_some() {
             let received = self.station.receive(frame, signal, self.now);
             self.runtime.receive(received, self.now);
             self.step();
@@ -249,9 +258,22 @@ impl Machine {
 
     /// Does what the radio thread does on a device. Transmitting takes no time here.
     fn run_radio(&mut self) {
-        self.station.set_radio(self.config.radio.is_some());
+        self.station.set_radio(self.config.radio);
+        if let Some(region) = self.runtime.take_region() {
+            self.station.set_region(region);
+        }
+        if let Some(name) = self.runtime.take_new_owner() {
+            let decoder = &mut self.station.decoder;
+            if !decoder.set_name(name.clone()) {
+                decoder.set_identity(traffic::identity(), name.clone());
+            }
+            self.runtime.set_mesh_owner(name);
+        }
         if let Some(joined) = self.runtime.take_joined() {
             self.station.decoder.channels.set_joined(&joined);
+        }
+        if let Some(reach) = self.runtime.take_announcement() {
+            self.station.announce(reach);
         }
         while let Some(message) = self.runtime.take_outgoing() {
             let id = message.id;
@@ -282,7 +304,12 @@ impl Machine {
             clock: self.config.clock.map(|start| clock_at(start, self.now)),
             // The host heap says nothing about the device.
             memory: None,
-            radio: self.config.radio,
+            radio: self
+                .runtime
+                .mesh()
+                .region()
+                .map(|r| r.radio)
+                .filter(|_| self.config.radio),
         });
         self.runtime.tick(self.now);
         self.run_radio();

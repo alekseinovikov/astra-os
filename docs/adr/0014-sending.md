@@ -16,7 +16,8 @@ they use other means to share the spectrum. Source: regulation 96 of 2011-10-07,
 4, section 4.22, as published on 2024-05-17
 ([PDF](https://www.riigiteataja.ee/aktilisa/1170/5202/4017/MKM_m15_Lisa4.pdf), read on
 2026-12-30). [ERC/DEC/(01)04](https://docdb.cept.org/download/2369) has the same limits
-for Europe. Not every country follows it. Other frequencies are not supported.
+for Europe. Not every country follows it. Other regions have
+limits of their own, see [ADR 18](0018-regions.md).
 
 ## Decision
 
@@ -46,7 +47,7 @@ for Europe. Not every country follows it. Other frequencies are not supported.
 - **The time in a message is an estimate**, because the device has no clock: the middle
   of the last five times that others sent, and never before the last change of a
   contact in MeshCore.
-- The platform owns the `MeshLog`. It has about 14 KB, and copying it with the runtime
+- The platform owns the `MeshLog`. It is large, and copying it with the runtime
   overflowed the stack for booting.
 
 ## Consequences
@@ -56,5 +57,5 @@ for Europe. Not every country follows it. Other frequencies are not supported.
 - Routes learned from confirmations are not used. This costs others more airtime.
 - With a wrong estimate, a message shows a wrong time at the recipient.
 - Only people can be written to, no rooms. Contacts heard since the start are
-  forgotten on restart, like sent messages.
+  forgotten on restart.
 - Neighbours that only pass on packets of a certain region ignore these.

@@ -7,7 +7,7 @@
 mod battery;
 
 use astra_cardputer::connect_antenna;
-use astra_firmware::{cardputer, radio::radio_thread};
+use astra_firmware::{cardputer, radio::radio_thread, storage};
 use astra_hal::system::PlatformInfo;
 
 fn main() {
@@ -36,11 +36,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             None
         }
     };
-    let link = radio_thread(radio)?;
+    let storage = storage::open();
+    let link = radio_thread(radio, storage.clone())?;
     // Without a keyboard the system still starts and shows that it works.
     let keys = cardputer::keyboard_thread(bus)?;
     astra_firmware::start(
         platform,
+        storage,
         || ports.screen.open(),
         keys,
         battery::open(ports.battery),

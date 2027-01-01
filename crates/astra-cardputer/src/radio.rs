@@ -15,7 +15,7 @@
 //! Commands and registers are from the SX1261/2 datasheet by Semtech. The order
 //! follows RadioLib and MeshCore, see `docs/hardware/cardputer-adv.md`.
 
-use core::time::Duration;
+use core::{ops::RangeInclusive, time::Duration};
 
 use astra_hal::system::Radio;
 use embedded_hal::{
@@ -116,9 +116,8 @@ const PRIVATE: [u8; 2] = [0x14, 0x24];
 const RECEIVING: u8 = 5;
 const TRANSMITTING: u8 = 6;
 
-/// Output power in dBm, which is 100 mW and the default of MeshCore. The rules for
-/// 869.4 to 869.65 MHz permit 500 mW, the chip can do 160 mW.
-const POWER: u8 = 20;
+/// Output power in dBm. The chip could do 22.
+const POWER: RangeInclusive<i8> = -9..=20;
 
 const TX_DONE: u16 = 1 << 0;
 const RX_DONE: u16 = 1 << 1;
@@ -171,11 +170,15 @@ impl<S: SpiDevice, B: InputPin, R: OutputPin, D: DelayNs> Transceiver<S, B, R, D
             frequency_hz,
             bandwidth_hz,
             spreading_factor,
+            coding_rate,
         } = *settings;
-        // The image calibration below is for this band.
-        if !(863_000_000..=870_000_000).contains(&frequency_hz)
-            || !(7..=12).contains(&spreading_factor)
-        {
+        // From the table for the image calibration in the datasheet, section 9.2.1.
+        let band = match frequency_hz {
+            863_000_000..=870_000_000 => [0xD7, 0xDB],
+            902_000_000..=928_000_000 => [0xE1, 0xE9],
+            _ => return Err(RadioError::Settings),
+        };
+        if !(7..=12).contains(&spreading_factor) || !(5..=8).contains(&coding_rate) {
             return Err(RadioError::Settings);
         }
         let bandwidth = match bandwidth_hz {
@@ -203,19 +206,19 @@ impl<S: SpiDevice, B: InputPin, R: OutputPin, D: DelayNs> Transceiver<S, B, R, D
         self.write(&[command::SET_REGULATOR_MODE, 1])?;
 
         self.write(&[command::SET_PACKET_TYPE, 1])?;
-        self.write(&[command::CALIBRATE_IMAGE, 0xD7, 0xDB])?;
+        self.write(&[command::CALIBRATE_IMAGE, band[0], band[1]])?;
         // In steps of 32 MHz / 2^25.
         let steps = ((u64::from(frequency_hz) << 25) / 32_000_000) as u32;
         let [f3, f2, f1, f0] = steps.to_be_bytes();
         self.write(&[command::SET_FREQUENCY, f3, f2, f1, f0])?;
         // Symbols of 16.38 ms and longer need an optimisation.
         let slow = (1_u32 << spreading_factor) * 1000 / (bandwidth_hz / 1000) >= 16_380;
-        // The coding rate of 4/8 is only for sending. A packet names its own.
+        // The coding rate is only for sending. A packet names its own.
         self.write(&[
             command::SET_MODULATION,
             spreading_factor,
             bandwidth,
-            4,
+            coding_rate - 4,
             u8::from(slow),
         ])?;
         // Known limitation 15.4 of the datasheet: needed for IQ that is not inverted.
@@ -263,14 +266,26 @@ impl<S: SpiDevice, B: InputPin, R: OutputPin, D: DelayNs> Transceiver<S, B, R, D
     /// This blocks for `airtime`, the time that the frame needs. A transmission that
     /// takes much longer is stopped. After an error the chip is in reset, and a new
     /// transceiver is needed.
-    pub fn transmit(&mut self, frame: &[u8], airtime: Duration) -> Result<bool, RadioError> {
-        let result = self.try_transmit(frame, airtime);
+    ///
+    /// `power` is in dBm, -9 to 20. What is allowed depends on the country.
+    pub fn transmit(
+        &mut self,
+        frame: &[u8],
+        airtime: Duration,
+        power: i8,
+    ) -> Result<bool, RadioError> {
+        let result = self.try_transmit(frame, airtime, power);
         self.or_reset(result)
     }
 
-    fn try_transmit(&mut self, frame: &[u8], airtime: Duration) -> Result<bool, RadioError> {
+    fn try_transmit(
+        &mut self,
+        frame: &[u8],
+        airtime: Duration,
+        power: i8,
+    ) -> Result<bool, RadioError> {
         let length = match u8::try_from(frame.len()) {
-            Ok(length) if length > 0 => length,
+            Ok(length) if length > 0 && POWER.contains(&power) => length,
             _ => return Err(RadioError::Settings),
         };
         let irq = self.pending()?;
@@ -296,7 +311,7 @@ impl<S: SpiDevice, B: InputPin, R: OutputPin, D: DelayNs> Transceiver<S, B, R, D
         // The amplifier of the SX1262, which also limits its current to 140 mA. The
         // power rises within 200 us.
         self.write(&[command::SET_PA, 4, 7, 0, 1])?;
-        self.write(&[command::SET_TX_PARAMS, POWER, 4])?;
+        self.write(&[command::SET_TX_PARAMS, power.cast_unsigned(), 4])?;
         self.wait()?;
         self.bus
             .transaction(&mut [
@@ -446,6 +461,7 @@ mod tests {
         frequency_hz: 869_618_000,
         bandwidth_hz: 62_500,
         spreading_factor: 8,
+        coding_rate: 8,
     };
 
     /// Answers like the chip, as far as the driver asks.
@@ -620,6 +636,27 @@ mod tests {
     }
 
     #[test]
+    fn other_regions_differ_in_band_coding_rate_and_power() {
+        let settings = Radio {
+            frequency_hz: 910_525_000,
+            spreading_factor: 7,
+            coding_rate: 5,
+            ..SETTINGS
+        };
+        let mut radio = open(Chip::default(), false, &settings).unwrap();
+        assert_eq!(radio.transmit(&[1], AIRTIME, -4), Ok(true));
+        for command in [
+            &[0x98, 0xE1, 0xE9][..],
+            &[0x8B, 7, 3, 1, 0],
+            &[0x8E, 0xFC, 4],
+        ] {
+            assert!(radio.bus.written.iter().any(|w| w == command));
+        }
+        let too_much = radio.transmit(&[1], AIRTIME, 21);
+        assert_eq!(too_much, Err(RadioError::Settings));
+    }
+
+    #[test]
     fn slow_symbols_are_optimised() {
         let settings = Radio {
             spreading_factor: 11,
@@ -681,7 +718,7 @@ mod tests {
     fn transmits_and_listens_again() {
         let mut radio = listening();
         radio.bus.written.clear();
-        assert_eq!(radio.transmit(&[1, 2, 3], AIRTIME), Ok(true));
+        assert_eq!(radio.transmit(&[1, 2, 3], AIRTIME, 20), Ok(true));
         assert_eq!(radio.bus.sent, [1, 2, 3]);
         assert_eq!(radio.bus.mode, RECEIVING);
         let written = &radio.bus.written;
@@ -716,10 +753,10 @@ mod tests {
         radio.bus.written.clear();
         for irq in [PREAMBLE | HEADER, RX_DONE | HEADER, PREAMBLE] {
             radio.bus.irq = irq;
-            assert_eq!(radio.transmit(&[1], AIRTIME), Ok(false));
+            assert_eq!(radio.transmit(&[1], AIRTIME, 20), Ok(false));
         }
         assert!(radio.bus.written.iter().all(|w| w[0] == 0x02));
-        assert_eq!(radio.transmit(&[1], AIRTIME), Ok(true), "it was noise");
+        assert_eq!(radio.transmit(&[1], AIRTIME, 20), Ok(true), "it was noise");
     }
 
     #[test]
@@ -728,12 +765,12 @@ mod tests {
         for end in [(0, 6), (TIMEOUT, 2), (0, 2)] {
             let mut radio = listening();
             radio.bus.end = end;
-            let result = radio.transmit(&[1], AIRTIME);
+            let result = radio.transmit(&[1], AIRTIME, 20);
             assert_eq!(result, Err(RadioError::Stopped(end.1 << 4 | 2)));
             assert!(!radio.reset.0.get());
         }
         let mut radio = listening();
-        assert_eq!(radio.transmit(&[], AIRTIME), Err(RadioError::Settings));
+        assert_eq!(radio.transmit(&[], AIRTIME, 20), Err(RadioError::Settings));
     }
 
     #[test]
@@ -748,12 +785,12 @@ mod tests {
             result(Chip::default(), true, &SETTINGS),
             Some(RadioError::NotFound)
         );
-        let american = Radio {
-            frequency_hz: 915_000_000,
+        let other_band = Radio {
+            frequency_hz: 433_650_000,
             ..SETTINGS
         };
         assert_eq!(
-            result(Chip::default(), false, &american),
+            result(Chip::default(), false, &other_band),
             Some(RadioError::Settings)
         );
     }

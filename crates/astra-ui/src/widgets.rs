@@ -484,20 +484,23 @@ pub fn list(
         row(&mut ui.clipped(bounds), bounds, index, selected);
     }
 
-    if len > visible && visible > 0 {
-        let height = area.size.height;
-        let thumb = (height * visible as u32 / len as u32).max(6);
-        let travel = height - thumb;
-        let y = travel * state.offset as u32 / (len - visible) as u32;
-        let x = area.top_left.x + area.size.width as i32 - 2;
-        ui.fill(
-            Rectangle::new(
-                Point::new(x, area.top_left.y + y as i32),
-                Size::new(2, thumb),
-            ),
-            colors.text_dim,
-        );
+    scrollbar(ui, state.offset, visible, len);
+}
+
+/// Draws a scrollbar at the right edge if not everything is visible. `first` is the
+/// first visible one of `len` rows.
+pub fn scrollbar(ui: &mut Ui<'_>, first: usize, visible: usize, len: usize) {
+    let (area, colors) = (ui.area(), ui.theme().colors);
+    if len <= visible || visible == 0 {
+        return;
     }
+    let height = area.size.height;
+    let thumb = (height * visible as u32 / len as u32).max(6);
+    let travel = height - thumb;
+    let y = travel * first as u32 / (len - visible) as u32;
+    let x = area.top_left.x + area.size.width as i32 - 2;
+    let corner = Point::new(x, area.top_left.y + y as i32);
+    ui.fill(Rectangle::new(corner, Size::new(2, thumb)), colors.text_dim);
 }
 
 #[cfg(test)]

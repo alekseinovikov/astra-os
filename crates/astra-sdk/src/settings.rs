@@ -126,7 +126,7 @@ fn value<T: Copy>(table: &[(u8, T)], code: u8) -> Result<T, StateError> {
 
 impl Settings {
     /// Version of the format written by [`save`](Self::save).
-    pub const VERSION: u8 = 3;
+    pub const VERSION: u8 = 4;
 
     /// Writes the settings for storage.
     pub fn save(&self, out: &mut StateWriter<'_>) -> Result<(), StateError> {
@@ -199,7 +199,7 @@ mod tests {
         }
         assert_eq!(load(1, &[0, 80, 1]), Err(StateError));
         assert_eq!(load(2, &[0, 80, 1, 1]), Err(StateError));
-        assert_eq!(load(4, &[0, 80, 1, 1]), Err(StateError));
+        assert_eq!(load(5, &[0, 80, 1, 1]), Err(StateError));
     }
 
     #[test]

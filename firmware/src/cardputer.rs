@@ -6,7 +6,7 @@
 use std::{sync::mpsc, thread, time::Duration};
 
 use astra_cardputer::{Keyboard, RadioError, SCREEN_BUFFER, Screen, Transceiver};
-use astra_hal::input::KeyEvent;
+use astra_hal::{input::KeyEvent, system::Radio};
 use embedded_hal::{
     delay::DelayNs,
     digital::{InputPin, OutputPin},
@@ -228,6 +228,7 @@ impl RadioPort {
 impl radio::Open for CardputerRadio {
     fn open(
         &mut self,
+        settings: &Radio,
     ) -> Result<Transceiver<impl SpiDevice, impl InputPin, impl OutputPin, impl DelayNs>, RadioError>
     {
         Transceiver::new(
@@ -235,7 +236,7 @@ impl radio::Open for CardputerRadio {
             &mut self.busy,
             &mut self.reset,
             Delay::new_default(),
-            &radio::SETTINGS,
+            settings,
         )
     }
 }

@@ -1,7 +1,11 @@
 use core::fmt;
 
-use ed25519_dalek::VerifyingKey;
+use ed25519_dalek::{
+    SigningKey, VerifyingKey,
+    hazmat::{ExpandedSecretKey, raw_sign},
+};
 use heapless::{String, Vec};
+use sha2::{Digest, Sha256, Sha512};
 
 use crate::compose::confirmation;
 use crate::payload::{Addressee, KEY, Message, NodeKind, Unreadable, clean, open, read_text};
@@ -22,9 +26,10 @@ const BASE_POINT: [u8; KEY] = {
 #[derive(Clone)]
 pub struct Identity {
     public: [u8; KEY],
-    /// First half of the private key. The other half is only for signing, which
-    /// nothing here does.
+    /// First half of the private key.
     private: [u8; KEY],
+    /// The other half, for signing.
+    signing: [u8; KEY],
 }
 
 impl fmt::Debug for Identity {
@@ -34,21 +39,68 @@ impl fmt::Debug for Identity {
 }
 
 impl Identity {
-    /// Size of the file in which MeshCore keeps the keys of a node, `_main.id`.
-    pub const FILE: usize = 96;
+    /// Size of the keys as bytes, also in the file `_main.id` of MeshCore.
+    pub const SIZE: usize = 3 * KEY;
 
-    /// Reads the file of MeshCore: the public key and then the private key. `None`
-    /// if the two do not belong together.
-    pub fn from_meshcore(file: &[u8]) -> Option<Self> {
+    /// Reads the public key and then the private key. `None` if the two do not belong
+    /// together.
+    pub fn from_bytes(file: &[u8]) -> Option<Self> {
         let (public, rest) = file.split_first_chunk::<KEY>()?;
         let (private, _) = rest.split_first_chunk::<KEY>()?;
-        rest.get(..2 * KEY)?;
+        let signing = rest.get(KEY..)?.first_chunk::<KEY>()?;
         let identity = Self {
             public: *public,
             private: *private,
+            signing: *signing,
         };
         let own = VerifyingKey::from_bytes(public).ok()?.to_montgomery();
         (identity.shared_key(&BASE_POINT)? == own.to_bytes()).then_some(identity)
+    }
+
+    /// Makes new keys. The seed has to be random and secret, and must not be used for
+    /// anything else.
+    pub fn generate(seed: &[u8; KEY]) -> Self {
+        let mut seed = *seed;
+        loop {
+            let hash: [u8; 2 * KEY] = Sha512::digest(seed).into();
+            let mut identity = Self {
+                public: SigningKey::from_bytes(&seed).verifying_key().to_bytes(),
+                private: [0; KEY],
+                signing: [0; KEY],
+            };
+            identity.private.copy_from_slice(&hash[..KEY]);
+            identity.signing.copy_from_slice(&hash[KEY..]);
+            identity.private[0] &= 0xF8;
+            identity.private[KEY - 1] = identity.private[KEY - 1] & 0x3F | 0x40;
+            // MeshCore reserves these two first bytes.
+            if !matches!(identity.public[0], 0x00 | 0xFF) {
+                return identity;
+            }
+            seed = Sha256::digest(seed).into();
+        }
+    }
+
+    /// The keys, to store them. Never log or send these bytes.
+    pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+        let mut bytes = [0; Self::SIZE];
+        let halves = [&self.public, &self.private, &self.signing];
+        for (part, half) in bytes.as_chunks_mut::<KEY>().0.iter_mut().zip(halves) {
+            *part = *half;
+        }
+        bytes
+    }
+
+    /// Signs an advert. MeshCore stores the private key after hashing, so the usual
+    /// functions, which start with the seed, cannot be used.
+    pub(crate) fn sign(&self, message: &[u8]) -> Option<[u8; 64]> {
+        let mut private = [0; 64];
+        private[..KEY].copy_from_slice(&self.private);
+        private[KEY..].copy_from_slice(&self.signing);
+        let private = ExpandedSecretKey::from_bytes(&private);
+        // Signing with a foreign public key would reveal the private one.
+        // `from_bytes` has checked that they belong together.
+        let public = VerifyingKey::from_bytes(&self.public).ok()?;
+        Some(raw_sign::<Sha512>(&private, message, &public).to_bytes())
     }
 
     pub(crate) fn public(&self) -> &[u8; KEY] {
@@ -177,7 +229,7 @@ impl Owner {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The example of a private key in MeshCore, `LocalIdentity::validatePrivateKey`.
@@ -193,13 +245,38 @@ mod tests {
             .collect()
     }
 
+    pub(crate) fn identity() -> Identity {
+        Identity::from_bytes(&[bytes(PUBLIC), bytes(PRIVATE)].concat()).unwrap()
+    }
+
     #[test]
     fn reads_the_keys_of_meshcore() {
         let file = [bytes(PUBLIC), bytes(PRIVATE)].concat();
-        assert_eq!(file.len(), Identity::FILE);
-        let identity = Identity::from_meshcore(&file).unwrap();
+        assert_eq!(file.len(), Identity::SIZE);
+        let identity = Identity::from_bytes(&file).unwrap();
         assert_eq!(identity.public[..2], [0x1E, 0xC7]);
+        assert_eq!(identity.to_bytes()[..], file, "nothing is lost");
         assert_eq!(format!("{identity:?}"), "Identity { .. }");
+    }
+
+    #[test]
+    fn new_keys_are_valid_and_differ() {
+        let mut first_bytes = std::collections::BTreeSet::new();
+        // Enough to meet the reserved ones.
+        for n in 0..2000_u32 {
+            let mut seed = [7; KEY];
+            seed[..4].copy_from_slice(&n.to_le_bytes());
+            let identity = Identity::generate(&seed);
+            first_bytes.insert(identity.public[0]);
+            if n < 20 {
+                let signature = identity.sign(b"text").unwrap();
+                let key = VerifyingKey::from_bytes(identity.public()).unwrap();
+                key.verify_strict(b"text", &signature.into()).unwrap();
+                assert!(Identity::from_bytes(&identity.to_bytes()).is_some());
+            }
+        }
+        assert!(first_bytes.len() > 200);
+        assert!(!first_bytes.contains(&0) && !first_bytes.contains(&255));
     }
 
     #[test]
@@ -208,11 +285,11 @@ mod tests {
         for index in [0, 31, 33, 60] {
             let mut file = file.clone();
             file[index] ^= 0x10;
-            assert!(Identity::from_meshcore(&file).is_none(), "byte {index}");
+            assert!(Identity::from_bytes(&file).is_none(), "byte {index}");
         }
-        assert!(Identity::from_meshcore(&file[..95]).is_none());
-        assert!(Identity::from_meshcore(&[0xFF; 96]).is_none());
-        assert!(Identity::from_meshcore(&[0; 96]).is_none());
+        assert!(Identity::from_bytes(&file[..95]).is_none());
+        assert!(Identity::from_bytes(&[0xFF; 96]).is_none());
+        assert!(Identity::from_bytes(&[0; 96]).is_none());
     }
 
     #[test]

@@ -32,7 +32,9 @@ A platform does six things in a loop:
 2. `Runtime::set_status` with the latest battery, clock and memory values.
 3. `Runtime::receive` for every packet from the radio, decoded by
    `astra_mesh::Station`.
-4. `Runtime::take_outgoing` for messages to send with the station, and
+4. `Runtime::take_region` and `Runtime::take_new_owner` for the set-up of the mesh, and
+   `Runtime::take_outgoing` and `Runtime::take_announcement` for what to send with the
+   station, and
    `Runtime::set_delivery` for what became of them. `Runtime::take_joined` for the
    channels the station has to know.
 5. `Runtime::tick(now)` with monotonic time.
@@ -53,7 +55,8 @@ alarms, saving, notification expiry. At most one repeat is generated per tick,
 and missed timer periods are skipped, so a slow moment never causes a burst.
 
 A mesh packet is added to the log at once. If it is a message, the active
-application gets an event, and the system shows a notification if that is ignored.
+application gets an event, and the system shows a notification if that is ignored. The
+system stores the messages, see [ADR 16](../adr/0016-own-storage.md).
 
 Only the active application receives events, except for alarms. The system keeps `Home` for itself.
 `Back` goes to the application first; if it is ignored, the application is

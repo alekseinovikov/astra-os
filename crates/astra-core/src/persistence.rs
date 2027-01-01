@@ -10,6 +10,8 @@ use crate::MAX_APPS;
 
 /// Slot of the system itself, behind those of the applications.
 pub(crate) const SYSTEM: usize = MAX_APPS;
+/// Slot of the messages on the mesh.
+pub(crate) const HISTORY: usize = MAX_APPS + 1;
 
 /// Saving starts when there was no change for this long, ...
 const QUIET: Duration = Duration::from_secs(2);
@@ -46,7 +48,7 @@ struct Slot {
 /// Decides when state is written and guards the document format.
 pub(crate) struct Persistence<S> {
     storage: S,
-    slots: [Slot; MAX_APPS + 1],
+    slots: [Slot; HISTORY + 1],
     buffer: [u8; HEADER + STATE_CAPACITY],
 }
 
@@ -54,7 +56,7 @@ impl<S: Storage> Persistence<S> {
     pub fn new(storage: S) -> Self {
         Self {
             storage,
-            slots: [Slot::default(); MAX_APPS + 1],
+            slots: [Slot::default(); HISTORY + 1],
             buffer: [0; HEADER + STATE_CAPACITY],
         }
     }
@@ -112,6 +114,16 @@ impl<S: Storage> Persistence<S> {
             .filter(|_| self.slots[slot].failed)
             .map_or(due, |p| p.due);
         self.slots[slot].pending = Some(Pending { since, due });
+    }
+
+    /// Whether there is something to save.
+    pub fn is_pending(&self, slot: usize) -> bool {
+        self.slots[slot].pending.is_some()
+    }
+
+    /// Whether the last attempt to save worked.
+    pub fn is_saved(&self, slot: usize) -> bool {
+        !self.slots[slot].failed
     }
 
     /// Makes unsaved state due immediately.

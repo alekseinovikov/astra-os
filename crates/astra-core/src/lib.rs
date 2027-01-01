@@ -7,6 +7,7 @@
 #![cfg_attr(not(test), no_std)]
 
 mod compositor;
+mod history;
 mod keyboard;
 mod persistence;
 mod queue;

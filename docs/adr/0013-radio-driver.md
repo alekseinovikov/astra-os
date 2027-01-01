@@ -1,6 +1,7 @@
 # ADR 13: Radio driver and the owner's MeshCore keys
 
-Status: accepted. 2026-12-30. Transmitting was added later, see
+Status: accepted, the files of MeshCore are no longer used in place, see
+[ADR 16](0016-own-storage.md). 2026-12-30. Transmitting was added later, see
 [ADR 14](0014-sending.md).
 
 ## Context

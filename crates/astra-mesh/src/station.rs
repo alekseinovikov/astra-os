@@ -1,10 +1,10 @@
 use core::time::Duration;
 
-use astra_hal::{system::Radio, time::Timestamp};
+use astra_hal::time::Timestamp;
 use heapless::Vec;
 
 use crate::{
-    Airtime, Content, Decoder, Delivery, Frame, Outgoing, Received, Signal, airtime,
+    Airtime, Content, Decoder, Delivery, Frame, Outgoing, Reach, Received, Region, Signal, airtime,
     outbox::{Outbox, Step},
 };
 
@@ -15,6 +15,8 @@ const REPLY_DELAY: Duration = Duration::from_millis(200);
 const RETRY: Duration = Duration::from_millis(200);
 /// What could not be sent for this long is given up.
 const PATIENCE: Duration = Duration::from_secs(60);
+/// Identifies the announcement in [`Task::Report`]. No message has this number.
+pub const ANNOUNCEMENT: u32 = u32::MAX;
 
 /// Estimates the time from what others say, because the device has no clock.
 #[derive(Clone, Debug, Default)]
@@ -55,7 +57,7 @@ impl Clock {
 /// A frame on its way to the radio.
 #[derive(Clone, Debug)]
 struct Held {
-    /// The message in it. `None` for a confirmation.
+    /// The message in it, or [`ANNOUNCEMENT`]. `None` for a confirmation.
     message: Option<u32>,
     frame: Frame,
     due: Timestamp,
@@ -82,27 +84,34 @@ pub enum Task {
 pub struct Station {
     /// Reads and builds packets.
     pub decoder: Decoder,
-    radio: Radio,
+    region: Option<&'static Region>,
     working: bool,
-    airtime: Airtime,
+    /// `None` until something may be sent for the first time.
+    airtime: Option<Airtime>,
     clock: Clock,
     outbox: Outbox,
     /// The latest confirmation. A newer one replaces it; the sender tries again.
     reply: Option<(Timestamp, Frame)>,
+    /// An announcement that waits.
+    announcement: Option<Reach>,
+    /// Unix time in the latest announcement.
+    announced: u32,
     held: Option<Held>,
 }
 
 impl Station {
-    /// A station that only listens.
-    pub fn new(decoder: Decoder, radio: Radio) -> Self {
+    /// A station that only listens, until it knows its region and that there is a radio.
+    pub fn new(decoder: Decoder) -> Self {
         Self {
             decoder,
-            radio,
+            region: None,
             working: false,
-            airtime: Airtime::new(),
+            airtime: None,
             clock: Clock::default(),
             outbox: Outbox::default(),
             reply: None,
+            announcement: None,
+            announced: 0,
             held: None,
         }
     }
@@ -110,9 +119,42 @@ impl Station {
     /// Tells whether there is a radio. Without one, everything that waits is dropped.
     pub fn set_radio(&mut self, works: bool) {
         self.working = works;
-        if !works {
+        self.drop_reply();
+    }
+
+    /// Changes the region, which decides about the settings of the radio and about what
+    /// may be sent.
+    pub fn set_region(&mut self, region: &'static Region) {
+        self.region = Some(region);
+        if let Some(limits) = region.limits {
+            match &mut self.airtime {
+                Some(airtime) => airtime.set_limits(limits),
+                None => self.airtime = Some(Airtime::new(limits)),
+            }
+        }
+        self.drop_reply();
+    }
+
+    /// The region, if it is known.
+    pub fn region(&self) -> Option<&'static Region> {
+        self.region
+    }
+
+    fn drop_reply(&mut self) {
+        if !self.may_send() {
             self.reply = None;
         }
+    }
+
+    /// Whether there is a radio, and the rules for sending are known.
+    fn may_send(&self) -> bool {
+        self.working && self.region.is_some_and(|r| r.limits.is_some())
+    }
+
+    /// Time that a frame needs. Nothing is sent without a region.
+    fn airtime_of(&self, frame: &Frame) -> Duration {
+        self.region
+            .map_or(Duration::MAX, |r| airtime(&r.radio, frame.len()))
     }
 
     /// Tells a time that has passed, for as long as nobody else tells a later one.
@@ -122,14 +164,17 @@ impl Station {
 
     /// Whether nothing waits to be sent or confirmed.
     pub fn is_idle(&self) -> bool {
-        self.reply.is_none() && self.held.is_none() && self.outbox.is_empty()
+        self.reply.is_none()
+            && self.announcement.is_none()
+            && self.held.is_none()
+            && self.outbox.is_empty()
     }
 
     /// Reads a frame from the radio.
     pub fn receive(&mut self, frame: &[u8], signal: Signal, now: Timestamp) -> Received {
         let received = self.decoder.decode(frame, signal);
         if let Some(reply) = self.decoder.take_reply()
-            && self.working
+            && self.may_send()
         {
             self.reply = Some((now + REPLY_DELAY, reply));
         }
@@ -148,13 +193,36 @@ impl Station {
         self.outbox.push(message, self.clock.unix_time(now), now)
     }
 
+    /// Announces the owner. Reports use the number [`ANNOUNCEMENT`]. A second one
+    /// replaces the first if that still waits.
+    pub fn announce(&mut self, reach: Reach) {
+        self.announcement = Some(reach);
+    }
+
+    /// Unix time in the latest announcement, or 0. Others ignore one that is not later
+    /// than the one before, so [`Station::set_past`] needs this after a restart.
+    pub fn announced(&self) -> u32 {
+        self.announced
+    }
+
+    /// Builds the announcement that waits.
+    fn take_announcement(&mut self, now: Timestamp) -> Option<Step> {
+        let reach = self.announcement.take()?;
+        let time = self.clock.unix_time(now).max(self.announced + 1);
+        self.announced = time;
+        Some(match self.decoder.announce(time, reach) {
+            Some(frame) => Step::Send(ANNOUNCEMENT, frame),
+            None => Step::Report(ANNOUNCEMENT, Delivery::Failed),
+        })
+    }
+
     /// What is due now. Call it until it returns `None`, and again soon.
     pub fn poll(&mut self, now: Timestamp) -> Option<Task> {
         if let Some(held) = &self.held {
             let done = held.message.is_some_and(|id| self.outbox.is_confirmed(id));
             if done {
                 self.held = None;
-            } else if !self.working || held.give_up <= now {
+            } else if !self.may_send() || held.give_up <= now {
                 let message = held.message;
                 self.held = None;
                 if let Some(id) = message {
@@ -168,7 +236,8 @@ impl Station {
                 if let Some((_, frame)) = self.reply.take_if(|(due, _)| *due <= now) {
                     (None, frame)
                 } else {
-                    match self.outbox.poll(&mut self.decoder, now)? {
+                    let message = self.outbox.poll(&mut self.decoder, now);
+                    match message.or_else(|| self.take_announcement(now))? {
                         Step::Report(id, delivery) => return Some(Task::Report(id, delivery)),
                         Step::Send(id, frame) => (Some(id), frame),
                     }
@@ -179,16 +248,16 @@ impl Station {
                 due: now,
                 give_up: now + PATIENCE,
             });
-            if !self.working {
+            if !self.may_send() {
                 return self.poll(now);
             }
         }
         let held = self.held.as_mut().filter(|h| h.due <= now)?;
-        let needed = airtime(&self.radio, held.frame.len());
         held.due = now + RETRY;
-        self.airtime
-            .has(needed, now)
-            .then(|| Task::Transmit(held.frame.clone()))
+        let frame = held.frame.clone();
+        let needed = self.airtime_of(&frame);
+        let free = self.airtime.as_mut().is_some_and(|a| a.has(needed, now));
+        free.then_some(Task::Transmit(frame))
     }
 
     /// Tells whether the frame of [`Task::Transmit`] was transmitted, or the frequency
@@ -201,8 +270,10 @@ impl Station {
             return None;
         }
         let held = self.held.take()?;
-        let time = airtime(&self.radio, held.frame.len());
-        self.airtime.take(time, now);
+        let time = self.airtime_of(&held.frame);
+        if let Some(airtime) = &mut self.airtime {
+            airtime.take(time, now);
+        }
         let id = held.message?;
         // MeshCore waits as long for a confirmation.
         let patience = Duration::from_millis(500) + time * 16;
@@ -217,11 +288,6 @@ mod tests {
     use crate::{Channel, Contact, Identity, Kind, MAX_TEXT, Message, NodeKind, Packet, Recipient};
     use sha2::{Digest, Sha512};
 
-    const RADIO: Radio = Radio {
-        frequency_hz: 869_618_000,
-        bandwidth_hz: 62_500,
-        spreading_factor: 8,
-    };
     const SIGNAL: Signal = Signal {
         rssi: -90,
         snr_quarters: 0,
@@ -244,14 +310,15 @@ mod tests {
         file[32] &= 0xF8;
         file[63] = file[63] & 0x3F | 0x40;
         let mut decoder = Decoder::new();
-        let identity = Identity::from_meshcore(&file).unwrap();
+        let identity = Identity::from_bytes(&file).unwrap();
         decoder.set_identity(identity, name.try_into().unwrap());
         assert!(decoder.add_contact(Contact {
             key: public_key(other),
             name: other_name.try_into().unwrap(),
             kind: NodeKind::Chat,
         }));
-        let mut station = Station::new(decoder, RADIO);
+        let mut station = Station::new(decoder);
+        station.set_region(Region::europe());
         station.set_radio(true);
         station
     }
@@ -399,6 +466,94 @@ mod tests {
         let read = message(mari.receive(&frame, SIGNAL, at(0)));
         assert_eq!(read.to, crate::Addressee::Channel(secret.id()));
         assert_eq!((&*read.sender, &*read.text), ("Alex", "hello"));
+    }
+
+    #[test]
+    fn an_announcement_makes_the_owner_known() {
+        let (mut alex, mut mari) = pair();
+        // Nobody has told the time yet.
+        alex.announce(Reach::Everybody);
+        let frame = transmit(&mut alex, at(1000));
+        let sent = Some((ANNOUNCEMENT, Delivery::Sent));
+        assert_eq!(alex.transmitted(true, at(1000)), sent);
+        assert_eq!(alex.poll(at(100_000)), None, "only once");
+        let echo = alex.receive(&passed_on(&frame), SIGNAL, at(2000));
+        assert_eq!(echo.content, Content::Repeated);
+
+        let Content::Node(first) = mari.receive(&frame, SIGNAL, at(2000)).content else {
+            panic!("not valid");
+        };
+        assert_eq!((first.key, &*first.name), (public_key(1), "Alex"));
+        assert_eq!((first.kind, first.position), (NodeKind::Chat, None));
+
+        // The next one is later, and only for neighbours.
+        alex.announce(Reach::Nearby);
+        let frame = transmit(&mut alex, at(1000));
+        assert_eq!(frame[..2], [0x12, 0]);
+        match mari.receive(&frame, SIGNAL, at(3000)).content {
+            Content::Node(second) => assert!(second.time > first.time),
+            other => panic!("{other:?}"),
+        }
+        // Ours from before a restart is not somebody else, and the next one is later.
+        let past = alex.announced();
+        let (mut alex, _) = pair();
+        alex.set_past(past + 1);
+        alex.announce(Reach::Nearby);
+        transmit(&mut alex, at(0));
+        assert!(alex.announced() > past);
+        let echo = alex.receive(&passed_on(&frame), SIGNAL, at(0));
+        assert_eq!(echo.content, Content::Repeated);
+        assert_eq!(alex.decoder.contacts().len(), 1);
+    }
+
+    #[test]
+    fn new_contacts_are_noticed_once() {
+        let (_, mut mari) = pair();
+        mari.announce(Reach::Everybody);
+        let advert = transmit(&mut mari, at(0));
+        let mut decoder = Decoder::new();
+        decoder.set_identity(Identity::generate(&[3; 32]), "Robin".try_into().unwrap());
+        let mut known = decoder.clone();
+        decoder.decode(&advert, SIGNAL);
+        assert_eq!(decoder.contacts()[0].name, "Mari");
+        assert!(decoder.take_contacts_changed());
+        assert!(!decoder.take_contacts_changed());
+        // Somebody stored is not news.
+        known.add_contact(decoder.contacts()[0].clone());
+        known.decode(&advert, SIGNAL);
+        assert!(!known.take_contacts_changed());
+    }
+
+    #[test]
+    fn nothing_is_sent_where_the_rules_are_not_known() {
+        let (mut alex, mut mari) = pair();
+        assert!(mari.send(write(Recipient::Contact(public_key(1)), "hello"), at(0)));
+        let hello = transmit(&mut mari, at(0));
+        let mut elsewhere = alex.clone();
+        alex.set_region(Region::by_id(13).unwrap());
+        let received = alex.receive(&hello, SIGNAL, at(0));
+        assert!(matches!(received.content, Content::Message(_)));
+        assert!(alex.is_idle(), "no confirmation");
+        alex.announce(Reach::Everybody);
+        let failed = Some(Task::Report(ANNOUNCEMENT, Delivery::Failed));
+        assert_eq!(alex.poll(at(500)), failed);
+        // With the limits of another region, the same message is confirmed.
+        elsewhere.set_region(Region::by_id(15).unwrap());
+        elsewhere.receive(&hello, SIGNAL, at(0));
+        transmit(&mut elsewhere, at(500));
+    }
+
+    #[test]
+    fn an_announcement_fails_without_a_radio_or_keys() {
+        let failed = Some(Task::Report(ANNOUNCEMENT, Delivery::Failed));
+        let (mut alex, _) = pair();
+        alex.set_radio(false);
+        let mut nobody = Station::new(Decoder::new());
+        for station in [&mut alex, &mut nobody] {
+            station.announce(Reach::Everybody);
+            assert_eq!(station.poll(at(0)), failed);
+            assert!(station.is_idle());
+        }
     }
 
     #[test]

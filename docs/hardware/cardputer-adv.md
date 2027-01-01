@@ -140,7 +140,8 @@ There are no dedicated arrow, Escape, Home or Menu keys. The driver in
 - GNSS (ATGM336H) sends NMEA 0183 at 115200 baud, 8N1 [C].
 - Rules for transmitting: 869.4 to 869.65 MHz, at most 500 mW e.r.p. and 10 % duty
   cycle in Estonia, without a permit. Sources and limits used here are in
-  [ADR 14](../adr/0014-sending.md). The firmware supports only this band.
+  [ADR 14](../adr/0014-sending.md). For other bands see
+  [ADR 18](../adr/0018-regions.md).
 
 ## Before flashing anything
 

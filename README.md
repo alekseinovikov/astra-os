@@ -7,6 +7,7 @@ SDK, and everything runs in a desktop simulator first.
 
 | | |
 |---|---|
+| ![Chats](docs/screenshots/mesh-chats.png) | ![Chat](docs/screenshots/mesh-chat.png) |
 | ![Launcher](docs/screenshots/launcher.png) | ![Calculator](docs/screenshots/calculator.png) |
 | ![Notes](docs/screenshots/notes.png) | ![Dialog](docs/screenshots/notes-delete.png) |
 | ![Clock](docs/screenshots/clock.png) | ![Timer](docs/screenshots/clock-timer.png) |
@@ -51,7 +52,7 @@ printed on the Cardputer, whatever layout the host uses.
 ### Headless runs and screenshots
 
 ```sh
-cargo run -p simulator -- --script "enter type:12*3 enter shot:target/calc.png"
+cargo run -p simulator -- --script "down enter type:12*3 enter shot:target/calc.png"
 cargo run -p simulator -- --battery 5 --clock 23:59 --scale 2
 cargo run -p simulator -- --help
 ```

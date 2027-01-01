@@ -27,6 +27,18 @@ const TEST: &str = "#test";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChannelId([u8; 4]);
 
+impl ChannelId {
+    /// Reads a stored identifier.
+    pub const fn from_bytes(bytes: [u8; 4]) -> Self {
+        Self(bytes)
+    }
+
+    /// The identifier, to store it.
+    pub const fn to_bytes(self) -> [u8; 4] {
+        self.0
+    }
+}
+
 /// A group that shares a key.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Channel {
@@ -93,6 +105,11 @@ impl Channel {
         let (name, key) = entry[4..].split_first_chunk::<32>()?;
         let name: String<32> = crate::payload::clean(name.split(|b| *b == 0).next()?);
         let key = *key.first_chunk::<KEY>()?;
+        Self::with_key(name, key)
+    }
+
+    /// A channel that was not joined by name. `None` without a name or a key.
+    pub(crate) fn with_key(name: String<32>, key: [u8; KEY]) -> Option<Self> {
         // Everybody would have a key of zeros.
         (!name.is_empty() && key != [0; KEY]).then(|| Self::new(name, key, false))
     }

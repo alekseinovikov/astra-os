@@ -15,18 +15,19 @@ use astra_hal::{
     system::{Battery, MemoryInfo, PlatformInfo, SystemStatus},
     time::Timestamp,
 };
-use astra_mesh::{Delivery, MeshLog};
+use astra_mesh::{ANNOUNCEMENT, Delivery, MeshLog};
 use esp_idf_svc::sys;
 
 use crate::{
     radio::{Command, RadioLink, Report},
-    storage::NvsStorage,
+    storage::{NvsStorage, Partition},
 };
 
 type System = Runtime<Bundle, NvsStorage, Box<MeshLog>>;
 
-/// Booting moves the runtime, about 14 KB, through several stack frames. This
-/// stack is freed afterwards.
+/// Booting moves the runtime, about 14 KB, through several stack frames. Before that,
+/// the log of the mesh, 33 KB, is built on a stack of this size. Together they do not
+/// fit. Both stacks are freed afterwards.
 const BOOT_STACK: usize = 96 * 1024;
 /// Stack of the thread in which the system runs.
 const STACK: usize = 16 * 1024;
@@ -47,14 +48,20 @@ static COMPOSITOR: Mutex<Compositor> = Mutex::new(Compositor::new());
 /// it returns `None`, and `battery` once a second. None of them may block.
 pub fn start<D: Display<Error: core::fmt::Debug>>(
     platform: PlatformInfo,
+    storage: Option<Partition>,
     display: impl FnOnce() -> Result<D, String> + Send + 'static,
     next_key: impl FnMut() -> Option<KeyEvent> + Send + 'static,
     battery: impl FnMut() -> Option<Battery> + Send + 'static,
     radio: RadioLink,
 ) {
     let start = Instant::now();
-    let result =
-        on_thread("boot", BOOT_STACK, move || boot(platform).map(Box::new)).and_then(|runtime| {
+    let result = on_thread("log", BOOT_STACK, || Ok(Box::<MeshLog>::default()))
+        .and_then(|log| {
+            on_thread("boot", BOOT_STACK, move || {
+                boot(platform, storage, log).map(Box::new)
+            })
+        })
+        .and_then(|runtime| {
             on_thread("astra", STACK, move || {
                 run(runtime, display()?, next_key, battery, radio, start)
             })
@@ -86,11 +93,15 @@ fn on_thread<T: Send + 'static>(
         .map_err(|_| format!("thread {name} panicked"))?
 }
 
-fn boot(platform: PlatformInfo) -> Result<System, String> {
+fn boot(
+    platform: PlatformInfo,
+    storage: Option<Partition>,
+    log: Box<MeshLog>,
+) -> Result<System, String> {
     Runtime::boot(
         Bundle::default(),
-        NvsStorage::open(),
-        Box::default(),
+        NvsStorage::new(storage),
+        log,
         platform,
         Timestamp::BOOT,
     )
@@ -109,6 +120,8 @@ fn run<D: Display<Error: core::fmt::Debug>>(
     let mut compositor = COMPOSITOR.lock().map_err(|e| e.to_string())?;
     let mut radio = None;
     let mut joined = None;
+    let mut region = None;
+    let mut owner = None;
     let mut next_status = start;
     let mut next_figures = start + Duration::from_secs(3);
     loop {
@@ -137,6 +150,23 @@ fn run<D: Display<Error: core::fmt::Debug>>(
             && link.command(Command::Join(names.clone()))
         {
             joined = None;
+        }
+        region = runtime.take_region().or(region);
+        if let Some(new) = region
+            && link.command(Command::Region(new))
+        {
+            region = None;
+        }
+        owner = runtime.take_new_owner().or(owner);
+        if let Some(name) = &owner
+            && link.command(Command::Owner(name.clone()))
+        {
+            owner = None;
+        }
+        if let Some(reach) = runtime.take_announcement()
+            && !link.command(Command::Announce(reach))
+        {
+            runtime.set_delivery(ANNOUNCEMENT, Delivery::Failed);
         }
         while let Some(message) = runtime.take_outgoing() {
             let id = message.id;

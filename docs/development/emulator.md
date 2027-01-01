@@ -74,7 +74,7 @@ Without a window, with the steps of the simulator:
 ```sh
 cargo build
 ./qemu-script.py target/xtensa-esp32s3-espidf/debug/astra-firmware \
-    down enter shot:notes.png
+    down down enter shot:notes.png
 ```
 
 ## Measured in QEMU
@@ -96,7 +96,9 @@ The framebuffer is a static variable and not part of the heap.
 
 - `Runtime::boot` returns 13 KB by value, and the copies overflowed a stack of
   40 KB. The firmware therefore boots on a temporary thread and moves the runtime
-  to the heap. The mesh log is so large that it is on the heap from the start.
+  to the heap. The mesh log, 33 KB, is built before that on another
+  temporary thread, because both together overflowed 96 KB. The reported unused stack
+  was not zero then, so look for restarts as well.
 - `EspNvsPartition::take` erases a partition that is full or was written by a
   newer version. `storage.rs` opens the partition itself first, so that such a
   partition is left alone.

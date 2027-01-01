@@ -18,17 +18,23 @@ struct Documents {
     damaged: EspCustomNvs,
 }
 
+/// The opened partition. Parts of the system keep their data in it under different
+/// names.
+pub type Partition = EspCustomNvsPartition;
+
 /// Documents in flash, or nothing if the partition cannot be used.
 pub struct NvsStorage(Option<Documents>);
 
 impl NvsStorage {
-    /// Opens the partition. A failure is logged and leaves it untouched.
-    pub fn open() -> Self {
-        let documents = open();
-        if let Err(error) = &documents {
-            log::error!("no storage: {error}");
-        }
-        Self(documents.ok())
+    /// Uses the partition, if there is one. A failure is logged.
+    pub fn new(partition: Option<Partition>) -> Self {
+        let documents = partition.map(|partition| {
+            Ok::<_, EspError>(Documents {
+                current: EspCustomNvs::new(partition.clone(), "state", true)?,
+                damaged: EspCustomNvs::new(partition, "damaged", true)?,
+            })
+        });
+        Self(documents.and_then(|d| d.inspect_err(|e| log::error!("no storage: {e}")).ok()))
     }
 
     fn documents(&self) -> Result<&Documents, StorageError> {
@@ -36,16 +42,20 @@ impl NvsStorage {
     }
 }
 
-fn open() -> Result<Documents, EspError> {
+/// Opens the partition. A failure is logged and leaves it untouched.
+pub fn open() -> Option<Partition> {
+    let partition = take();
+    partition
+        .inspect_err(|e| log::error!("no storage: {e}"))
+        .ok()
+}
+
+fn take() -> Result<Partition, EspError> {
     // `take` erases a partition that is full or has a newer format. Opening it
     // here first turns both cases into an error, and the data survives.
     // SAFETY: The name is a valid C string.
     esp!(unsafe { nvs_flash_init_partition(c"storage".as_ptr()) })?;
-    let partition = EspCustomNvsPartition::take(PARTITION)?;
-    Ok(Documents {
-        current: EspCustomNvs::new(partition.clone(), "state", true)?,
-        damaged: EspCustomNvs::new(partition, "damaged", true)?,
-    })
+    EspCustomNvsPartition::take(PARTITION)
 }
 
 /// Shortens long names to a prefix and a hash. `#` never occurs in a name, so

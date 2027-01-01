@@ -1,6 +1,7 @@
 # ADR 15: Channels
 
-Status: accepted. 2027-01-01.
+Status: accepted, the channels of MeshCore are now imported, see
+[ADR 16](0016-own-storage.md). 2027-01-01.
 
 ## Context
 
@@ -30,4 +31,4 @@ without needing a person at the other end.
 
 - Everybody who knows the name of a `#` channel can read and write there. Mesh says so.
 - Channels with a secret key can only be added in MeshCore.
-- Messages of all channels are in one list, with the name of the channel.
+- Every channel has a chat of its own.

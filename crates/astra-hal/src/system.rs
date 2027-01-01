@@ -52,6 +52,8 @@ pub struct Radio {
     pub bandwidth_hz: u32,
     /// LoRa spreading factor, 5 to 12.
     pub spreading_factor: u8,
+    /// Denominator of the coding rate used for sending, 5 to 8 for 4/5 to 4/8.
+    pub coding_rate: u8,
 }
 
 /// Mutable platform state. The latest snapshot replaces the previous one.

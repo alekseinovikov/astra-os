@@ -31,7 +31,7 @@ mipidsi = { version = "0.10", default-features = false }
 embedded-graphics = { version = "0.8.2", default-features = false }
 # Cryptography of MeshCore.
 aes = { version = "0.9", default-features = false }
-ed25519-dalek = { version = "3.0", default-features = false }
+ed25519-dalek = { version = "3.0", default-features = false, features = ["hazmat"] }
 hmac = { version = "0.13", default-features = false }
 sha2 = { version = "0.11", default-features = false }
 heapless = { version = "0.9.4", default-features = false }

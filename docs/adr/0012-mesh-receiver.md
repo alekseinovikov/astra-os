@@ -21,9 +21,9 @@ different one. MeshCore is MIT and documents its packets.
   [ADR 13](0013-radio-driver.md). Everything else is counted.
 - Applications see the log as `SystemView::mesh`. `Event::MeshMessage` goes to the
   active application; if that ignores it, the system shows a notification.
-- **Limits:** 32 nodes and 20 messages, about 8 KB. The node not heard for longest
-  and the oldest message make room. Copies of a packet are recognised among the
-  latest 64. Everything is lost on restart.
+- **Limits:** 32 nodes. The node not heard for longest makes room. For messages see
+  [ADR 16](0016-own-storage.md). Copies of a packet are recognised among the
+  latest 64. Nodes are lost on restart.
 - **Cryptography** comes from RustCrypto (`aes`, `sha2`, `hmac`; MIT or Apache-2.0)
   and `ed25519-dalek` (BSD-3-Clause). All are maintained, `no_std`, widely used and
   work without a heap.
