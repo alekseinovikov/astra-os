@@ -113,6 +113,13 @@ pub trait Application {
         Ok(())
     }
 
+    /// Whether characters are being typed right now. Some keyboards have the
+    /// arrows on the keys `;` `,` `.` `/`. If this is `false`, those keys arrive as
+    /// arrows and never as [`Action::Text`](crate::Action::Text).
+    fn takes_text(&self) -> bool {
+        false
+    }
+
     /// Key hints for the action bar.
     fn actions(&self) -> &[ActionHint] {
         &[]

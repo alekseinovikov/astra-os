@@ -39,11 +39,12 @@ application registration.
 - [x] Firmware workspace, running in QEMU
 - [x] Saved state in NVS flash, tested in QEMU
 - [x] Firmware build in CI
-- [x] Keyboard driver, tested with a simulated chip only
-- [x] Display driver, tested with a simulated chip only
-- [x] Firmware for the Cardputer with both drivers, not run on the device
+- [x] Keyboard driver, checked on the device with `keyboard-test`
+- [x] Display driver, checked on the device with `screen-test`
+- [x] Firmware for the Cardputer with both drivers, starts on the device
 - [x] Battery level, calculation tested, not measured on the device
-- [ ] Backup and recovery of the factory firmware
+- [x] Backup of the flash. It holds MeshCore, which the owner had installed.
+- [ ] Recovery from the backup
 - [ ] First run on the device
 
 ## Later

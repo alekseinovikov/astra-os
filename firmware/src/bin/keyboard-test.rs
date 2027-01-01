@@ -1,7 +1,7 @@
 //! Prints every key of the Cardputer ADV to the serial port.
 //!
 //! For the first run on the device: it needs neither the display nor storage and
-//! writes nothing to the flash. It has not run on the device yet. In QEMU it can
+//! writes nothing to the flash. It works on the device. In QEMU it can
 //! only report that there is no keyboard.
 
 use astra_firmware::cardputer;

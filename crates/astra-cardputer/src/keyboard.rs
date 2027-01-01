@@ -5,8 +5,11 @@ use crate::{layout::Layout, tca8418::Tca8418};
 
 /// The built-in keyboard.
 ///
-/// `Fn` gives the keys printed in a second colour. `Opt` is Home and `Fn`+`Enter`
-/// is Menu, because the keyboard has no keys for them. F1 to F12 do nothing.
+/// `Fn` gives the keys printed in a second colour. The arrows also work without it
+/// where no text is typed, see [`KeyEvent::navigation`]. Escape works without `Fn`
+/// everywhere, and `Fn` gives the character on that key instead. `Opt` is Home and
+/// `Fn`+`Enter` is Menu, because the keyboard has no keys for them. F1 to F12 do
+/// nothing.
 #[derive(Debug)]
 pub struct Keyboard<I> {
     chip: Tca8418<I>,
@@ -172,7 +175,9 @@ mod tests {
     #[test]
     fn every_key_means_what_is_printed_on_it() {
         let mut rig = Rig::new();
-        assert_eq!(rig.row(0), with(chars("`1234567890-="), KeyCode::Backspace));
+        let row = rig.row(0);
+        assert_eq!(row[0], KeyCode::Escape);
+        assert_eq!(row[1..], with(chars("1234567890-="), KeyCode::Backspace));
         assert_eq!(rig.row(1)[0], KeyCode::Tab);
         assert_eq!(rig.row(1)[1..], chars("qwertyuiop[]\\"));
         assert_eq!(rig.row(2), with(chars("asdfghjkl;'"), KeyCode::Enter));
@@ -194,7 +199,7 @@ mod tests {
     fn fn_selects_the_coloured_legend() {
         let mut rig = Rig::new();
         rig.event(FN, true);
-        assert_eq!(rig.row(0), [KeyCode::Escape, KeyCode::Delete]);
+        assert_eq!(rig.row(0), [KeyCode::Char('`'), KeyCode::Delete]);
         assert_eq!(rig.tap(UP), [KeyCode::Up]);
         assert_eq!(rig.tap((10, 3)), [KeyCode::Left]);
         assert_eq!(rig.tap((11, 3)), [KeyCode::Down]);
@@ -202,6 +207,28 @@ mod tests {
         assert_eq!(rig.tap((13, 2)), [KeyCode::Menu]);
         // Keys without such a legend keep their meaning.
         assert_eq!(rig.tap((1, 1)), chars("q"));
+    }
+
+    #[test]
+    fn arrows_are_offered_without_fn_but_not_with_shift() {
+        let mut rig = Rig::new();
+        let mut navigation = |held: Option<(u8, u8)>, key| {
+            held.into_iter().for_each(|held| rig.event(held, true));
+            rig.event(key, true);
+            rig.event(key, false);
+            held.into_iter().for_each(|held| rig.event(held, false));
+            let mut offered = Vec::new();
+            rig.keyboard.poll(|e| offered.push(e.navigation)).unwrap();
+            assert_eq!(offered[0], offered[1], "press and release");
+            offered[0]
+        };
+        assert_eq!(navigation(None, UP), Some(KeyCode::Up));
+        assert_eq!(navigation(None, (10, 3)), Some(KeyCode::Left));
+        assert_eq!(navigation(None, (11, 3)), Some(KeyCode::Down));
+        assert_eq!(navigation(None, (12, 3)), Some(KeyCode::Right));
+        assert_eq!(navigation(None, (1, 1)), None);
+        assert_eq!(navigation(Some(SHIFT), UP), None);
+        assert_eq!(navigation(Some(FN), UP), None);
     }
 
     #[test]

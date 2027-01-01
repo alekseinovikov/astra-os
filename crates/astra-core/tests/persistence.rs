@@ -137,6 +137,7 @@ fn tap(system: &mut System, code: KeyCode, ms: u64) {
         system
             .post_key(KeyEvent {
                 code,
+                navigation: None,
                 modifiers,
                 phase,
             })

@@ -1,4 +1,4 @@
-//! Astra OS for the Cardputer ADV. **Has not run on the device yet.**
+//! Astra OS for the Cardputer ADV. It starts on the device, see `docs/project-status.md`.
 //!
 //! Run `screen-test` and `keyboard-test` first, see
 //! `docs/hardware/cardputer-adv.md`. QEMU stops before `main`, see

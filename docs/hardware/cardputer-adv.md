@@ -1,7 +1,11 @@
 # Cardputer ADV and Cap LoRa-1262
 
-Collected on 2026-12-28 from documentation. **Nothing here has been checked on a
-physical device.**
+Collected on 2026-12-28 from documentation. Checked on the device so far, on
+2026-12-30: chip and flash size, entering download mode, the screen (offset,
+orientation, colours, backlight) and the keyboard (every key, modifiers, four keys at
+once, every press with a release) and saved data after a restart. The battery level
+looked plausible to the owner, without a measurement to compare with. **Everything
+else is from documentation only.**
 
 Sources:
 
@@ -68,11 +72,12 @@ ESP32-S3FN8, dual-core LX7 at 240 MHz, 8 MB flash [D]. No PSRAM [G]. Battery
 
 ST7789V2, 135x240 in native orientation, offset x 52 and y 40, rotation offset 1,
 colours inverted. SPI at 40 MHz for writes and 16 MHz for reads. Backlight PWM at
-256 Hz [G]. A full frame of 64,800 bytes takes about 13 ms at 40 MHz (computed,
-not measured).
+256 Hz [G]. A full frame of 64,800 bytes needs at least 13 ms at 40 MHz (computed).
+Measured on the device: 23.6 ms, with the `dev` profile.
 
-In landscape this gives address mode 0x6C (BGR), first column 40 and first row 53
-(computed from `Panel_LCD` in M5GFX, commit 7b6f7d1). The backlight starts at 1/16
+In landscape this gives address mode 0x64, first column 40 and first row 53
+(computed from `Panel_LCD` in M5GFX, commit 7b6f7d1). M5GFX also sets the bit for
+BGR (0x08). **On the device this swapped red and blue, RGB is right.** The backlight starts at 1/16
 of the full duty [G]. After a reset the chip needs 120 ms before it can leave sleep
 mode [S].
 
@@ -107,12 +112,14 @@ is only reported if `OVR_FLOW_IEN` and `OVR_FLOW_M` are both set (errata) [T].
 The interrupt line is low while events are waiting [T].
 
 There are no dedicated arrow, Escape, Home or Menu keys. The driver in
-`crates/astra-cardputer` maps them like this, to be reviewed once the device is
-in use:
+`crates/astra-cardputer` maps them like this, see
+[ADR 11](../adr/0011-arrows-without-fn.md):
 
 | Astra key | Cardputer |
 |---|---|
-| Arrows, Escape, Delete | `Fn` layer as printed |
+| Arrows | `;` `,` `.` `/`, while text is typed only with `Fn` |
+| Escape | `` ` ``. The character itself is `Fn`+`` ` `` |
+| Delete | `Fn`+`Backspace`, as printed |
 | Home | `Opt` |
 | Menu | `Fn`+`Enter` |
 
@@ -133,7 +140,8 @@ in use:
 1. Back up the complete flash of the new device and keep the file:
    `espflash read-flash 0 0x800000 cardputer-factory.bin` (check the syntax of
    the installed version).
-2. Enter download mode: power switch off, hold `G0`, connect USB, release [D].
+2. Enter download mode: power switch off, hold `G0`, connect USB, release [D]. Leave
+   the switch off. Confirmed on the device.
 3. M5Stack also offers factory images: the Easyloader (Windows) linked from [D]
    and [K], and the `M5Cardputer-UserDemo` sources, branch `CardputerADV`.
    The Mesh Kit ships with Meshtastic, not with the plain Cardputer firmware [K].
@@ -150,6 +158,15 @@ cargo build
 espflash flash --monitor --partition-table partitions.csv --flash-size 8mb \
     target/xtensa-esp32s3-espidf/debug/PROGRAM
 ```
+
+After flashing, the chip stays in download mode, and resetting it with `espflash` does
+not help. Disconnect USB, then connect it again without `G0`. While one of our programs
+runs and the computer sees the device, flashing works without `G0`, and the new program
+starts by itself.
+
+**To read the log, leave the power switch off** and run from USB. With the switch on,
+the program ran but the computer did not see the device. The cause is not known; only
+one cable and one computer were tried.
 
 The log goes to UART 0 and to the USB port. UART 0 also drives GPIO 43, which is a
 clock line of the audio codec. That has to change before audio is used.

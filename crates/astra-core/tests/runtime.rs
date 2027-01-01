@@ -28,6 +28,7 @@ struct Probe {
     fail_start: bool,
     keep_back: bool,
     launch_on_start: Option<&'static str>,
+    typing: bool,
 }
 
 impl Probe {
@@ -122,6 +123,10 @@ impl Application for Probe {
         self.record("stop");
     }
 
+    fn takes_text(&self) -> bool {
+        self.typing
+    }
+
     fn render(&self, _: &mut Ui<'_>, _: &SystemView<'_>) {}
 }
 
@@ -182,6 +187,7 @@ fn boot_with(configure: impl FnOnce(&mut Vec<Probe>)) -> Result<Rig, BootError> 
             fail_start: false,
             keep_back: false,
             launch_on_start: None,
+            typing: false,
         })
         .into();
     configure(&mut probes);
@@ -205,6 +211,7 @@ impl Rig {
         self.runtime
             .post_key(KeyEvent {
                 code,
+                navigation: None,
                 modifiers,
                 phase,
             })
@@ -235,6 +242,29 @@ impl Rig {
 }
 
 use AppState::{Active, Stopped, Suspended};
+
+#[test]
+fn the_active_application_decides_what_a_shared_key_means() {
+    let mut rig = boot_with(|probes| probes[1].typing = true).unwrap();
+    rig.take_log();
+    // All in one tick: the second one must already see the new application.
+    for (code, navigation) in [
+        (KeyCode::Char(';'), Some(KeyCode::Up)),
+        (KeyCode::Char('a'), None),
+        (KeyCode::Char(';'), Some(KeyCode::Up)),
+    ] {
+        let event = KeyEvent {
+            code,
+            navigation,
+            modifiers: Modifiers::default(),
+            phase: KeyPhase::Pressed,
+        };
+        rig.runtime.post_key(event).unwrap();
+    }
+    rig.tick(0);
+    let inputs = ["home:Up", "home:Text('a')", "home:suspend", "a:start"];
+    assert_eq!(rig.take_log(), [&inputs[..], &["a:Text(';')"]].concat());
+}
 
 #[test]
 fn back_closes_and_home_suspends() {

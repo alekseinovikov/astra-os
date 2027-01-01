@@ -25,6 +25,7 @@ must never change, because saved state is stored under it.
 | `on_start` | Reset the view. The value is reused between runs, so saved data must be left alone |
 | `on_event` | React to keys, timers and the alarm. Return `Ignored` for everything else; ignoring `Back` closes the application |
 | `actions` | Key hints at the bottom of the screen |
+| `takes_text` | Return `true` while characters are typed. Otherwise `;` `,` `.` `/` arrive as arrows on the Cardputer |
 | `render` | Draw from `self` and the `SystemView` only |
 | `save`, `restore`, `state_version` | Only if something must survive a restart |
 | `on_suspend`, `on_resume`, `on_stop` | Only if needed, for example to set timers again |
@@ -68,6 +69,9 @@ the format changes and keep reading the old one. `SystemView::persistent` tells
 whether anything will survive a restart.
 
 ## Text input
+
+Return `true` from `takes_text` while text is typed. The simulator does not show it
+when this is missing, see [ADR 11](../adr/0011-arrows-without-fn.md).
 
 Keep the text in a `text::TextBuffer<N>`; it owns the cursor and returns an error
 when it is full. Draw it with `widgets::text_field` for one line that fits, or

@@ -86,6 +86,7 @@ impl SerialKeys {
         for phase in [KeyPhase::Pressed, KeyPhase::Released] {
             self.waiting.push_back(KeyEvent {
                 code,
+                navigation: None,
                 modifiers: Modifiers::default(),
                 phase,
             });

@@ -58,6 +58,9 @@ pub enum KeyPhase {
 pub struct KeyEvent {
     /// The logical key.
     pub code: KeyCode,
+    /// What the key means instead where no text is typed. For keyboards that
+    /// have arrows only as a second legend on character keys.
+    pub navigation: Option<KeyCode>,
     /// Modifiers at the time of the transition.
     pub modifiers: Modifiers,
     /// Press or release.

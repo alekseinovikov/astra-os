@@ -255,6 +255,10 @@ impl Application for Notes {
         Ok(())
     }
 
+    fn takes_text(&self) -> bool {
+        matches!(self.mode, Mode::Edit { .. })
+    }
+
     fn actions(&self) -> &[ActionHint] {
         match self.mode {
             Mode::List => {
@@ -328,6 +332,18 @@ mod tests {
 
     fn titles(notes: &Notes) -> std::vec::Vec<&str> {
         notes.notes.iter().map(title).collect()
+    }
+
+    #[test]
+    fn takes_text_only_while_a_note_is_open() {
+        let mut notes = Notes::default();
+        assert!(!notes.takes_text());
+        act(&mut notes, [Action::Confirm, Action::Text('a')]);
+        assert!(notes.takes_text());
+        act(&mut notes, [Action::Back]);
+        assert!(!notes.takes_text());
+        act(&mut notes, [Action::Backspace]);
+        assert!(!notes.takes_text(), "the dialog is answered with arrows");
     }
 
     #[test]

@@ -162,7 +162,10 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
         let now = self.now;
 
         while let Some(event) = self.queue.pop() {
-            match self.keyboard.handle(event, now) {
+            // Asked for every key, because the one before may have changed it.
+            let app = self.registry.get(self.active);
+            let typing = app.is_some_and(|app| app.takes_text());
+            match self.keyboard.handle(event, now, typing) {
                 Some(Intent::Home) => self.navigate(Navigation::Home),
                 Some(Intent::Action(action)) => self.input(action, false),
                 None => {}

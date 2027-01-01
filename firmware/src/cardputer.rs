@@ -1,4 +1,5 @@
-//! The hardware of the Cardputer ADV. **Not tested on the device yet.**
+//! The hardware of the Cardputer ADV. Screen and keyboard work on the device,
+//! the battery level looks plausible there.
 //!
 //! Pins, clocks and addresses come from `docs/hardware/cardputer-adv.md`.
 

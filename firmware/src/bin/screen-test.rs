@@ -2,7 +2,7 @@
 //! backlight.
 //!
 //! For the first run on the device: it needs neither the keyboard nor storage and
-//! writes nothing to the flash. It has not run on the device yet. QEMU has no
+//! writes nothing to the flash. It works on the device. QEMU has no
 //! such screen, so there it only proves that the program starts.
 
 use std::{

@@ -44,8 +44,9 @@ impl<S: spi::Error, P: digital::Error> From<SpiError<S, P>> for ScreenError {
 
 /// The built-in screen, an ST7789V2 with 240x135 visible pixels.
 ///
-/// The settings are those of M5GFX for this board, except that voltages and gamma
-/// stay as the chip comes.
+/// The settings are those of M5GFX for this board, with two exceptions. Voltages and
+/// gamma stay as the chip comes. The colour order is RGB: with BGR, which M5GFX
+/// sets, red and blue were swapped on the device.
 pub struct Screen<'a, S: SpiDevice, D: OutputPin, R: OutputPin, B> {
     panel: mipidsi::Display<SpiInterface<'a, S, D>, ST7789, R>,
     backlight: B,
@@ -78,7 +79,7 @@ where
             .display_size(HEIGHT as u16, WIDTH as u16)
             .display_offset(52, 40)
             .orientation(Orientation::new().rotate(Rotation::Deg90))
-            .color_order(ColorOrder::Bgr)
+            .color_order(ColorOrder::Rgb)
             .invert_colors(ColorInversion::Inverted)
             .refresh_order(RefreshOrder::new(
                 VerticalRefreshOrder::TopToBottom,
@@ -253,6 +254,8 @@ mod tests {
         fn seen(&self) -> Vec<u16> {
             assert!(self.awake && self.on && self.inverted);
             assert_eq!(self.pixel_format & 0x07, 5, "16 bits per pixel");
+            // Seen on the device: this bit swaps red and blue.
+            assert_eq!(self.address_mode & 0x08, 0, "colour order");
             (0..HEIGHT)
                 .flat_map(|y| (0..WIDTH).map(move |x| (40 + x) * COLUMNS + 186 - y))
                 .map(|address| self.memory[address])
@@ -378,11 +381,11 @@ mod tests {
     }
 
     #[test]
-    fn uses_the_same_settings_as_m5gfx() {
+    fn uses_the_same_geometry_as_m5gfx() {
         let (chip, _screen) = screen();
         let chip = chip.borrow();
-        // Panel_LCD.hpp, rotation 1, and BGR. Offsets from setRotation.
-        assert_eq!(chip.address_mode, 0x40 | 0x20 | 0x04 | 0x08);
+        // Panel_LCD.hpp, rotation 1. Offsets from setRotation.
+        assert_eq!(chip.address_mode, 0x40 | 0x20 | 0x04);
         assert_eq!(chip.window, [40, 40 + 239, 53, 53 + 134]);
     }
 

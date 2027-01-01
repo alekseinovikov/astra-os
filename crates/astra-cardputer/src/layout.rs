@@ -28,16 +28,21 @@ fn position(key: RawKey) -> Option<usize> {
 /// does not have.
 fn fn_layer(plain: u8) -> Option<KeyCode> {
     Some(match plain {
-        b'`' => KeyCode::Escape,
         BACKSPACE => KeyCode::Delete,
+        // Not printed on the key.
+        b'\r' => KeyCode::Menu,
+        b'0'..=b'9' | b'-' | b'=' => return None,
+        _ => arrow(plain).unwrap_or(base(plain)),
+    })
+}
+
+fn arrow(plain: u8) -> Option<KeyCode> {
+    Some(match plain {
         b';' => KeyCode::Up,
         b',' => KeyCode::Left,
         b'.' => KeyCode::Down,
         b'/' => KeyCode::Right,
-        // Not printed on the key.
-        b'\r' => KeyCode::Menu,
-        b'0'..=b'9' | b'-' | b'=' => return None,
-        _ => base(plain),
+        _ => return None,
     })
 }
 
@@ -88,8 +93,14 @@ impl Layout {
                 } else {
                     (held.take(), KeyPhase::Released)
                 };
+                // Shift and Fn have already chosen between the legends.
+                let navigation = match code {
+                    Some(KeyCode::Char(c)) => u8::try_from(c).ok().and_then(arrow),
+                    _ => None,
+                };
                 return code.map(|code| KeyEvent {
                     code,
+                    navigation,
                     modifiers: self.modifiers,
                     phase,
                 });
@@ -104,6 +115,7 @@ impl Layout {
         let held = core::mem::replace(self, Self::new()).held;
         held.into_iter().flatten().map(|code| KeyEvent {
             code,
+            navigation: None,
             modifiers: Modifiers::default(),
             phase: KeyPhase::Released,
         })
@@ -116,6 +128,14 @@ fn code(position: usize, shift: bool, function: bool) -> Option<KeyCode> {
         return Some(KeyCode::Home);
     }
     let plain = *PLAIN.get(position)?;
+    if plain == b'`' && !shift {
+        // Swapped: Escape is needed all the time, the character almost never.
+        return Some(if function {
+            base(plain)
+        } else {
+            KeyCode::Escape
+        });
+    }
     if function {
         fn_layer(plain)
     } else if shift {

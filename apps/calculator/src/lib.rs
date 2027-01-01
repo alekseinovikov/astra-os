@@ -150,6 +150,10 @@ impl Application for Calculator {
         EventResult::Handled
     }
 
+    fn takes_text(&self) -> bool {
+        true
+    }
+
     fn actions(&self) -> &[ActionHint] {
         const {
             &[
@@ -340,6 +344,11 @@ mod tests {
         let mut calc = typed("1=");
         press(&mut calc, &"/".repeat(100));
         assert_eq!(pretty(calc.input.text()).chars().count(), MAX_INPUT + 2);
+    }
+
+    #[test]
+    fn asks_for_characters_because_of_the_point_and_the_slash() {
+        assert!(Calculator::default().takes_text());
     }
 
     #[test]

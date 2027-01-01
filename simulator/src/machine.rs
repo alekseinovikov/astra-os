@@ -120,6 +120,7 @@ impl Machine {
     pub fn key(&mut self, code: KeyCode, modifiers: Modifiers, phase: KeyPhase) -> bool {
         let event = KeyEvent {
             code,
+            navigation: None,
             modifiers,
             phase,
         };

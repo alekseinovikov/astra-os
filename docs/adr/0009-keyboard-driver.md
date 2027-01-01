@@ -31,6 +31,7 @@ chip, and the difficult part, not getting keys stuck, concerns the layout as wel
 
 - The simulated chip proves that the driver follows our reading of the
   datasheet, not that the device behaves this way. `keyboard-test` is for that.
+- Arrows and Escape: see [ADR 11](0011-arrows-without-fn.md).
 - Home on `Opt` and Menu on `Fn`+`Enter` are guesses until somebody types on it.
 - With no keyboard on the bus, each transfer takes about a second to fail in
   QEMU. The system must not be blocked by that, so a failing keyboard has to be

@@ -1,12 +1,15 @@
 # Project status
 
-Updated: 2026-12-28
+Updated: 2026-12-30
 
 - **Last completed milestone:** v0.3, application SDK, reviewed on six
   applications and with an example. v0.1 is complete as well.
 - **Current milestone:** v0.2, UI framework. Settings, Notes, themes, text input,
   dialog, toggle, selector and progress bar are done; focus handling is open.
-- **Hardware validation:** none. The device has not arrived.
+- **Hardware validation:** started on 2026-12-30. The drivers for screen and
+  keyboard work on the device. The system starts there, and notes and
+  settings survive a restart. The battery level looks plausible, but was not
+  compared with a measurement.
 
 ## Works
 
@@ -20,21 +23,18 @@ from the serial port and saved state in emulated flash. See
 [emulator](development/emulator.md).
 
 The program `cardputer` in `firmware/` is the same system with the drivers for the
-screen and keyboard of the Cardputer. It builds, and the drivers are tested with
-simulated chips, but **it has not run on the device**. `screen-test` and
-`keyboard-test` check the drivers one at a time.
+screen and keyboard of the Cardputer. It starts on the device. `screen-test` and `keyboard-test`
+check the drivers one at a time.
 
 ## Known limitations
 
-- The firmware has never run on a chip. `cardputer` does not even start in QEMU,
-  because QEMU has no ADC for the battery.
+- `cardputer` does not start in QEMU, because QEMU has no ADC for the battery.
 - The battery level is a rough estimate from the voltage. The Cardputer cannot
   tell whether it is charging, and the level is too high while it does.
-  Latency and frame rate on the device are unknown.
+  A full frame takes 23.6 ms on the device. The latency was not measured.
 - CI builds the firmware but does not start it, not even in QEMU.
 - CI tests on Linux only. The simulator is meant to work on macOS and Windows
   too, but Windows was last tested on 2026-12-28.
-- Storage in NVS flash was tested in QEMU only.
 - The clock cannot be set, and there are no alarms at a time of day. A running
   countdown or stopwatch is lost on restart. There is no sound.
 - Notes holds 8 notes of 512 bytes. There is no selection, copy or undo.
@@ -50,8 +50,4 @@ simulated chips, but **it has not run on the device**. `screen-test` and
 
 ## Next task
 
-If the device has arrived: v0.4. Back up the factory flash first, then
-run `screen-test` and `keyboard-test`, then `cardputer`, see
-[first run](hardware/cardputer-adv.md#first-run).
-
-Otherwise: focus handling between widgets, the last open item of v0.2.
+Focus handling between widgets, the last open item of v0.2.
