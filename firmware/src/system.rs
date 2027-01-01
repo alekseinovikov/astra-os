@@ -17,13 +17,13 @@ use astra_hal::{
 };
 use esp_idf_svc::sys;
 
-use crate::storage::NvsStorage;
+use crate::{radio::Report, storage::NvsStorage};
 
 type System = Runtime<Bundle, NvsStorage>;
 
-/// Booting moves the runtime, about 13 KB, through several stack frames. This
+/// Booting moves the runtime, about 22 KB, through several stack frames. This
 /// stack is freed afterwards.
-const BOOT_STACK: usize = 64 * 1024;
+const BOOT_STACK: usize = 112 * 1024;
 /// Stack of the thread in which the system runs.
 const STACK: usize = 16 * 1024;
 /// Pause between two passes of the main loop.
@@ -40,18 +40,20 @@ static COMPOSITOR: Mutex<Compositor> = Mutex::new(Compositor::new());
 /// Runs the system. Returns only if something fails, after logging it.
 ///
 /// `display` is called once, on the thread of the system. `next_key` is called
-/// until it returns `None`, and `battery` once a second. Neither may block.
+/// and `next_report` until they return `None`, and `battery` once a second. None of
+/// them may block.
 pub fn start<D: Display<Error: core::fmt::Debug>>(
     platform: PlatformInfo,
     display: impl FnOnce() -> Result<D, String> + Send + 'static,
     next_key: impl FnMut() -> Option<KeyEvent> + Send + 'static,
     battery: impl FnMut() -> Option<Battery> + Send + 'static,
+    next_report: impl FnMut() -> Option<Report> + Send + 'static,
 ) {
     let start = Instant::now();
     let result =
         on_thread("boot", BOOT_STACK, move || boot(platform).map(Box::new)).and_then(|runtime| {
             on_thread("astra", STACK, move || {
-                run(runtime, display()?, next_key, battery, start)
+                run(runtime, display()?, next_key, battery, next_report, start)
             })
         });
     if let Err(error) = result {
@@ -96,17 +98,28 @@ fn run<D: Display<Error: core::fmt::Debug>>(
     mut display: D,
     mut next_key: impl FnMut() -> Option<KeyEvent>,
     mut battery: impl FnMut() -> Option<Battery>,
+    mut next_report: impl FnMut() -> Option<Report>,
     start: Instant,
 ) -> Result<(), String> {
     let now = || Timestamp::from_millis(start.elapsed().as_millis() as u64);
     let mut compositor = COMPOSITOR.lock().map_err(|e| e.to_string())?;
+    let mut radio = None;
     let mut next_status = start;
-    let mut next_report = start + Duration::from_secs(3);
+    let mut next_figures = start + Duration::from_secs(3);
     loop {
         for event in iter::from_fn(&mut next_key).take(KEYS_PER_PASS) {
             // The queue is emptied after every key, so there is always room.
             let _ = runtime.post_key(event);
             runtime.tick(now());
+        }
+
+        // The queue is short, so this ends.
+        while let Some(report) = next_report() {
+            match report {
+                Report::Owner(name) => runtime.set_mesh_owner(name),
+                Report::Listening(settings) => radio = settings,
+                Report::Packet(received) => runtime.receive(received, now()),
+            }
         }
 
         if Instant::now() >= next_status {
@@ -116,6 +129,7 @@ fn run<D: Display<Error: core::fmt::Debug>>(
                 // Nothing sets the clock yet.
                 clock: None,
                 memory: Some(memory()),
+                radio,
             });
         }
         runtime.tick(now());
@@ -123,8 +137,8 @@ fn run<D: Display<Error: core::fmt::Debug>>(
             .render(&mut compositor, &mut display)
             .map_err(|e| format!("display: {e:?}"))?;
 
-        if Instant::now() >= next_report {
-            next_report = Instant::now() + REPORT_INTERVAL;
+        if Instant::now() >= next_figures {
+            next_figures = Instant::now() + REPORT_INTERVAL;
             report();
         }
         thread::sleep(PAUSE);
@@ -155,7 +169,7 @@ fn report() {
 }
 
 /// The part of the current thread's stack that was never used.
-fn unused_stack() -> u32 {
+pub(crate) fn unused_stack() -> u32 {
     // SAFETY: The function only reads. A null handle means the calling task.
     unsafe { sys::uxTaskGetStackHighWaterMark(core::ptr::null_mut()) }
 }

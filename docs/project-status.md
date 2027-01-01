@@ -13,9 +13,13 @@ Updated: 2026-12-30
 
 ## Works
 
-Launcher, calculator, Notes, Clock, System Info and Settings in the simulator, as
+Launcher, calculator, Notes, Clock, Mesh, System Info and Settings in the simulator, as
 a window and headless. Clock has a stopwatch and a countdown that also ends in the
-background.
+background. Mesh shows messages and nodes of a MeshCore network, in the simulator an invented one.
+On the device the radio received its first three packets on 2026-12-30, at -93 and
+-94 dBm. How they look in Mesh has not been checked there yet. The firmware also reads the keys
+and contacts that MeshCore left in the flash, on the device too. See [ADR 12](adr/0012-mesh-receiver.md) and
+[ADR 13](adr/0013-radio-driver.md).
 Behaviour is described in [architecture/overview.md](architecture/overview.md).
 
 The same system runs as ESP32-S3 firmware in QEMU, with a virtual panel, keys
@@ -40,8 +44,8 @@ check the drivers one at a time.
 - Notes holds 8 notes of 512 bytes. There is no selection, copy or undo.
 - Brightness is simulated by dimming the window. Screenshots ignore it, and the
   real backlight curve is unknown.
-- Interface text is Latin-1. Cyrillic fonts render, but the theme does not use
-  them.
+- Mesh can only listen, so senders see messages to the owner as not delivered. It
+  reads no channel but the public one, and forgets everything heard on restart.
 - The font draws `×` almost like the letter `x`.
 - The calculator uses binary floating point, rounded to 12 digits for display.
 - System Info cannot report the heap in the simulator and says so.
@@ -50,4 +54,5 @@ check the drivers one at a time.
 
 ## Next task
 
-Focus handling between widgets, the last open item of v0.2.
+Listen with the device, with the antenna attached.
+Also open: focus handling between widgets, the last item of v0.2.

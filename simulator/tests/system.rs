@@ -23,8 +23,9 @@ fn every_application_opens_and_closes() {
         (0, "astra.calculator"),
         (1, "astra.notes"),
         (2, "astra.clock"),
-        (3, "astra.system-info"),
-        (4, "astra.settings"),
+        (3, "astra.mesh"),
+        (4, "astra.system-info"),
+        (5, "astra.settings"),
     ] {
         (0..downs).for_each(|_| machine.tap(KeyCode::Down));
         machine.tap(KeyCode::Enter);
@@ -94,7 +95,7 @@ fn the_launcher_is_idle_and_system_info_updates_once_per_second() {
     assert_eq!(machine.runtime().next_deadline(), None);
     assert!(!machine.advance(Duration::from_secs(20)));
 
-    (0..3).for_each(|_| machine.tap(KeyCode::Down));
+    (0..4).for_each(|_| machine.tap(KeyCode::Down));
     machine.tap(KeyCode::Enter);
     let before = machine.screen().pixels().to_vec();
     assert!(!machine.advance(Duration::from_millis(900)));
@@ -128,14 +129,14 @@ fn missing_hardware_does_not_prevent_boot() {
         ..Config::default()
     };
     let mut machine = Machine::boot(config).unwrap();
-    (0..3).for_each(|_| machine.tap(KeyCode::Down));
+    (0..4).for_each(|_| machine.tap(KeyCode::Down));
     machine.tap(KeyCode::Enter);
     assert_eq!(active(&machine), "astra.system-info");
 }
 
 fn open_settings() -> Machine {
     let mut machine = boot();
-    (0..4).for_each(|_| machine.tap(KeyCode::Down));
+    (0..5).for_each(|_| machine.tap(KeyCode::Down));
     machine.tap(KeyCode::Enter);
     assert_eq!(active(&machine), "astra.settings");
     machine
@@ -148,7 +149,7 @@ fn a_theme_chosen_in_settings_applies_to_every_application() {
     machine.tap(KeyCode::Escape);
     let paper = ThemeId::Paper.theme().colors;
     assert_eq!(machine.screen().pixel(230, 121), Some(paper.background));
-    (0..4).for_each(|_| machine.tap(KeyCode::Up));
+    (0..5).for_each(|_| machine.tap(KeyCode::Up));
     machine.tap(KeyCode::Enter);
     assert_eq!(active(&machine), "astra.calculator");
     assert_eq!(machine.screen().pixel(230, 20), Some(paper.background));
@@ -317,4 +318,37 @@ fn the_countdown_wakes_the_system_once_per_second() {
     assert!(!machine.advance(Duration::from_millis(499)));
     assert!(machine.advance(Duration::from_millis(1)));
     assert!(!machine.advance(Duration::from_millis(999)));
+}
+
+#[test]
+fn a_mesh_message_is_announced_once_and_kept() {
+    let mut machine = boot();
+    machine.receive_next();
+    assert_eq!(machine.runtime().notification(), None, "a node is not news");
+    machine.receive_next();
+    let expected = "Mari: Hello, is anybody here?";
+    assert_eq!(machine.runtime().notification(), Some(expected));
+    machine.advance(Duration::from_secs(5));
+    // The same packet, passed on by another node.
+    let (mut copy, signal) = simulator::traffic::packet(1).unwrap();
+    copy[2] ^= 0xFF;
+    machine.receive(&copy, signal);
+    assert_eq!(machine.runtime().notification(), None);
+    let mesh = machine.runtime().mesh();
+    assert_eq!((mesh.packets(), mesh.messages().len()), (3, 1));
+}
+
+#[test]
+fn packets_arrive_on_their_own_only_if_asked_to() {
+    let packets = |traffic| {
+        let config = Config {
+            traffic,
+            ..Config::default()
+        };
+        let mut machine = Machine::boot(config).unwrap();
+        machine.advance(Duration::from_secs(600));
+        machine.runtime().mesh().packets()
+    };
+    assert_eq!(packets(false), 0);
+    assert_eq!(packets(true), 12);
 }

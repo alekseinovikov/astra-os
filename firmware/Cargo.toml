@@ -34,9 +34,11 @@ app-bundle = { path = "../apps/bundle" }
 astra-cardputer = { path = "../crates/astra-cardputer" }
 astra-core = { path = "../crates/astra-core" }
 astra-hal = { path = "../crates/astra-hal" }
+astra-mesh = { path = "../crates/astra-mesh" }
 astra-terminal = { path = "../crates/astra-terminal" }
 astra-ui = { path = "../crates/astra-ui" }
 embedded-hal = "1.0"
+heapless = "0.9"
 esp-idf-svc = "0.54.2"
 log = "0.4"
 # esp-idf-sys 0.39.0 does not build with 0.2.192 (esp-rs/esp-idf#673).

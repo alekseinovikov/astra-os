@@ -30,7 +30,7 @@ fn notes_and_settings_survive_a_restart_in_files() {
     let mut machine = boot(files.clone());
     run(
         &mut machine,
-        "down down down down enter right esc up up up up",
+        "down down down down down enter right esc up up up up up",
     );
     run(
         &mut machine,

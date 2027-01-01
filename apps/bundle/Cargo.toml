@@ -19,6 +19,7 @@ app-calculator.workspace = true
 app-clock.workspace = true
 app-example = { workspace = true, optional = true }
 app-launcher.workspace = true
+app-mesh.workspace = true
 app-notes.workspace = true
 app-settings.workspace = true
 app-system-info.workspace = true

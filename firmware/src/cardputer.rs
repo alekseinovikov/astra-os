@@ -5,28 +5,35 @@
 
 use std::{sync::mpsc, thread, time::Duration};
 
-use astra_cardputer::{Keyboard, SCREEN_BUFFER, Screen};
+use astra_cardputer::{Keyboard, RadioError, Receiver, SCREEN_BUFFER, Screen};
 use astra_hal::input::KeyEvent;
-use embedded_hal::i2c::I2c;
+use embedded_hal::{
+    delay::DelayNs,
+    digital::{InputPin, OutputPin},
+    i2c::I2c,
+    spi::SpiDevice,
+};
 use esp_idf_svc::{
     hal::{
         adc::ADC1,
-        delay::FreeRtos,
+        delay::{Delay, FreeRtos},
         gpio::{
-            AnyIOPin, Gpio8, Gpio9, Gpio10, Gpio33, Gpio34, Gpio35, Gpio36, Gpio37, Gpio38, Output,
-            PinDriver,
+            AnyIOPin, Gpio3, Gpio5, Gpio6, Gpio8, Gpio9, Gpio10, Gpio12, Gpio14, Gpio33, Gpio34,
+            Gpio35, Gpio36, Gpio37, Gpio38, Gpio39, Gpio40, Input, Output, PinDriver, Pull,
         },
         i2c::{I2C0, I2cConfig, I2cDriver},
         ledc::{CHANNEL0, LedcDriver, LedcTimerDriver, Resolution, TIMER0, config::TimerConfig},
         peripherals::Peripherals,
         spi::{
-            Dma, SPI3, SpiDeviceDriver, SpiDriver,
+            Dma, SPI2, SPI3, SpiDeviceDriver, SpiDriver,
             config::{Config, DriverConfig},
         },
         units::FromValueType,
     },
     sys::EspError,
 };
+
+use crate::radio;
 
 /// The controller scans the keys every 25 ms.
 const KEYBOARD_POLL: Duration = Duration::from_millis(10);
@@ -73,10 +80,36 @@ pub struct BatteryPort {
     pub pin: Gpio10<'static>,
 }
 
+/// The chip's peripherals for the radio on the Cap LoRa-1262.
+pub struct RadioPort {
+    spi: SPI2<'static>,
+    clock: Gpio40<'static>,
+    data_out: Gpio14<'static>,
+    data_in: Gpio39<'static>,
+    select: Gpio5<'static>,
+    busy: Gpio6<'static>,
+    reset: Gpio3<'static>,
+    /// The microSD card is on the same bus.
+    card_select: Gpio12<'static>,
+}
+
+/// All ports of the device.
+pub struct Ports {
+    /// The screen.
+    pub screen: ScreenPort,
+    /// The keyboard.
+    pub keyboard: KeyboardPort,
+    /// The battery.
+    pub battery: BatteryPort,
+    /// The radio.
+    pub radio: RadioPort,
+}
+
 /// Takes the peripherals. Works once.
-pub fn ports() -> Result<(ScreenPort, KeyboardPort, BatteryPort), EspError> {
+pub fn ports() -> Result<Ports, EspError> {
     let Peripherals {
         pins,
+        spi2,
         spi3,
         ledc,
         i2c0,
@@ -103,7 +136,22 @@ pub fn ports() -> Result<(ScreenPort, KeyboardPort, BatteryPort), EspError> {
         adc: adc1,
         pin: pins.gpio10,
     };
-    Ok((screen, keyboard, battery))
+    let radio = RadioPort {
+        spi: spi2,
+        clock: pins.gpio40,
+        data_out: pins.gpio14,
+        data_in: pins.gpio39,
+        select: pins.gpio5,
+        busy: pins.gpio6,
+        reset: pins.gpio3,
+        card_select: pins.gpio12,
+    };
+    Ok(Ports {
+        screen,
+        keyboard,
+        battery,
+        radio,
+    })
 }
 
 impl ScreenPort {
@@ -137,10 +185,58 @@ impl ScreenPort {
 }
 
 impl KeyboardPort {
-    /// Opens the bus. It is not known yet whether a keyboard answers.
+    /// Opens the bus, on which the antenna switch is too. It is not known yet whether
+    /// a keyboard answers.
     pub fn open(self) -> Result<I2cDriver<'static>, EspError> {
         let config = I2cConfig::new().baudrate(400.kHz().into());
         I2cDriver::new(self.i2c, self.data, self.clock, &config)
+    }
+}
+
+/// The bus and pins of the radio.
+pub struct CardputerRadio {
+    bus: SpiDeviceDriver<'static, SpiDriver<'static>>,
+    busy: PinDriver<'static, Input>,
+    reset: PinDriver<'static, Output>,
+    /// Keeps the card from answering.
+    _card_select: PinDriver<'static, Output>,
+}
+
+impl RadioPort {
+    /// Opens the bus. It is not known yet whether a radio answers.
+    pub fn open(self) -> Result<CardputerRadio, EspError> {
+        let mut card_select = PinDriver::output(self.card_select)?;
+        card_select.set_high()?;
+        let bus = SpiDriver::new(
+            self.spi,
+            self.clock,
+            self.data_out,
+            Some(self.data_in),
+            &DriverConfig::new(),
+        )?;
+        let config = Config::new().baudrate(8.MHz().into());
+        Ok(CardputerRadio {
+            bus: SpiDeviceDriver::new(bus, Some(self.select), &config)?,
+            // Without a chip the pin says that it is busy.
+            busy: PinDriver::input(self.busy, Pull::Up)?,
+            reset: PinDriver::output(self.reset)?,
+            _card_select: card_select,
+        })
+    }
+}
+
+impl radio::Open for CardputerRadio {
+    fn open(
+        &mut self,
+    ) -> Result<Receiver<impl SpiDevice, impl InputPin, impl OutputPin, impl DelayNs>, RadioError>
+    {
+        Receiver::new(
+            &mut self.bus,
+            &mut self.busy,
+            &mut self.reset,
+            Delay::new_default(),
+            &radio::SETTINGS,
+        )
     }
 }
 
@@ -151,13 +247,13 @@ impl KeyboardPort {
 /// that the controller cannot store then are lost, and the driver releases
 /// everything that is held.
 pub fn keyboard_thread(
-    port: KeyboardPort,
+    bus: Result<I2cDriver<'static>, EspError>,
 ) -> std::io::Result<impl FnMut() -> Option<KeyEvent> + Send + 'static> {
     let (sender, receiver) = mpsc::sync_channel(KEY_QUEUE);
     thread::Builder::new()
         .name("keyboard".into())
         .stack_size(KEYBOARD_STACK)
-        .spawn(move || match port.open() {
+        .spawn(move || match bus {
             // Sending fails only after the system has stopped.
             Ok(bus) => watch_keyboard(bus, |event| {
                 let _ = sender.send(event);

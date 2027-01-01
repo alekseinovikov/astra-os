@@ -7,12 +7,13 @@ use astra_core::{BootError, Compositor, Runtime};
 use astra_hal::{
     display::Display,
     input::{KeyCode, KeyEvent, KeyPhase, Modifiers},
-    system::{Battery, PlatformInfo, SystemStatus, TimeOfDay},
+    system::{Battery, PlatformInfo, Radio, SystemStatus, TimeOfDay},
     time::Timestamp,
 };
+use astra_mesh::{Decoder, Signal};
 use astra_ui::{embedded_graphics::pixelcolor::Rgb565, framebuffer::FrameBuffer};
 
-use crate::HostStorage;
+use crate::{HostStorage, traffic};
 
 /// Initial state of the simulated hardware.
 #[derive(Clone, Copy, Debug)]
@@ -21,6 +22,10 @@ pub struct Config {
     pub battery: Option<Battery>,
     /// Wall clock at boot; it advances with virtual time.
     pub clock: Option<TimeOfDay>,
+    /// Simulated radio; `None` simulates a device without one.
+    pub radio: Option<Radio>,
+    /// Whether the packets of [`traffic`] arrive on their own.
+    pub traffic: bool,
     /// Reported processor. Defaults to the host architecture, so tests that
     /// compare images have to set it.
     pub cpu: &'static str,
@@ -37,10 +42,15 @@ impl Default for Config {
                 hour: 14,
                 minute: 32,
             }),
+            radio: Some(traffic::RADIO),
+            traffic: false,
             cpu: std::env::consts::ARCH,
         }
     }
 }
+
+/// Time between two packets that arrive on their own.
+const TRAFFIC_INTERVAL: Duration = Duration::from_secs(12);
 
 /// An in-memory panel that receives only the rows the system sends.
 #[derive(Default)]
@@ -70,6 +80,10 @@ pub struct Machine {
     screen: Screen,
     config: Config,
     now: Timestamp,
+    decoder: Decoder,
+    /// Number of the next packet of [`traffic`].
+    packet: usize,
+    next_packet: Option<Timestamp>,
 }
 
 impl Machine {
@@ -87,13 +101,17 @@ impl Machine {
             version: env!("CARGO_PKG_VERSION"),
         };
         let now = Timestamp::BOOT;
-        let runtime = Runtime::boot(Bundle::default(), storage, platform, now)?;
+        let mut runtime = Runtime::boot(Bundle::default(), storage, platform, now)?;
+        runtime.set_mesh_owner(traffic::OWNER.chars().collect());
         let mut machine = Self {
             runtime,
             compositor: Compositor::new(),
             screen: Screen::default(),
             config,
             now,
+            decoder: traffic::decoder(),
+            packet: 0,
+            next_packet: config.traffic.then_some(now + TRAFFIC_INTERVAL),
         };
         machine.step();
         Ok(machine)
@@ -147,12 +165,44 @@ impl Machine {
     pub fn advance(&mut self, duration: Duration) -> bool {
         let target = self.now + duration;
         let mut redrawn = false;
-        while let Some(deadline) = self.runtime.next_deadline().filter(|d| *d < target) {
+        loop {
+            let deadlines = [self.runtime.next_deadline(), self.next_packet];
+            let Some(deadline) = deadlines
+                .into_iter()
+                .flatten()
+                .min()
+                .filter(|d| *d < target)
+            else {
+                break;
+            };
             self.now = self.now.max(deadline);
+            if self.next_packet.is_some_and(|time| time <= self.now) {
+                let more = self.receive_next();
+                self.next_packet = more.then_some(self.now + TRAFFIC_INTERVAL);
+            }
             redrawn |= self.step();
         }
         self.now = target;
         redrawn | self.step()
+    }
+
+    /// Receives a frame, if there is a radio.
+    pub fn receive(&mut self, frame: &[u8], signal: Signal) {
+        if self.config.radio.is_some() {
+            let received = self.decoder.decode(frame, signal);
+            self.runtime.receive(received, self.now);
+            self.step();
+        }
+    }
+
+    /// Receives the next packet of [`traffic`]. Returns whether there was one.
+    pub fn receive_next(&mut self) -> bool {
+        let Some((frame, signal)) = traffic::packet(self.packet) else {
+            return false;
+        };
+        self.packet += 1;
+        self.receive(&frame, signal);
+        true
     }
 
     /// Cuts the power without a shutdown and returns the storage.
@@ -171,6 +221,7 @@ impl Machine {
             clock: self.config.clock.map(|start| clock_at(start, self.now)),
             // The host heap says nothing about the device.
             memory: None,
+            radio: self.config.radio,
         });
         self.runtime.tick(self.now);
         let Ok(redrawn) = self.runtime.render(&mut self.compositor, &mut self.screen);

@@ -7,6 +7,7 @@ use astra_hal::{
     system::{PlatformInfo, SystemStatus},
     time::Timestamp,
 };
+use astra_mesh::{MeshLog, Received};
 use astra_sdk::{
     Action, AppContext, AppEntry, AppError, AppId, AppMetadata, AppState, Application, Brightness,
     Event, EventResult, InputEvent, RepeatSpeed, Settings, SystemView,
@@ -87,6 +88,7 @@ pub struct Runtime<R, S> {
     toast: Option<Toast>,
     platform: PlatformInfo,
     status: SystemStatus,
+    mesh: MeshLog,
     settings: Settings,
     /// Brightness the display last accepted.
     sent_brightness: Option<Brightness>,
@@ -130,6 +132,7 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
             toast: None,
             platform,
             status: SystemStatus::default(),
+            mesh: MeshLog::default(),
             settings: Settings::default(),
             sent_brightness: None,
             now,
@@ -153,6 +156,33 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
             self.status = status;
             self.redraw = true;
         }
+    }
+
+    /// Adds a packet from the radio to [`mesh`](Self::mesh), and announces it if it
+    /// is a message.
+    pub fn receive(&mut self, received: Received, now: Timestamp) {
+        self.now = self.now.max(now);
+        self.redraw = true;
+        if self.mesh.record(received, self.now)
+            && self.dispatch(Event::MeshMessage) == EventResult::Ignored
+            && let Some(heard) = self.mesh.messages().first()
+        {
+            let (sender, text) = (&heard.message.sender, &heard.message.text);
+            self.requests
+                .set_notification(format_args!("{sender}: {text}"));
+            self.apply_requests();
+        }
+    }
+
+    /// Tells that messages to the owner can be read, and the owner's name on the mesh.
+    pub fn set_mesh_owner(&mut self, name: heapless::String<32>) {
+        self.mesh.set_owner(name);
+        self.redraw = true;
+    }
+
+    /// What was heard on the radio.
+    pub fn mesh(&self) -> &MeshLog {
+        &self.mesh
     }
 
     /// Processes everything that is due at `now`, in a fixed order: queued
@@ -341,6 +371,7 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
         SystemView {
             now: self.now,
             status: &self.status,
+            mesh: &self.mesh,
             platform: &self.platform,
             persistent: self.persistence.is_available(),
             settings: self.settings,
@@ -520,6 +551,7 @@ impl<R: AppRegistry, S: Storage> Runtime<R, S> {
         let view = SystemView {
             now: self.now,
             status: &self.status,
+            mesh: &self.mesh,
             platform: &self.platform,
             persistent: self.persistence.is_available(),
             settings: self.settings,

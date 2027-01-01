@@ -93,5 +93,5 @@ change to keep the cursor visible. `apps/notes` shows all of it, including
   For something that must happen in the background, use the one alarm:
   `ctx.set_alarm(delay)` sends `Event::Alarm`. `apps/clock` shows how.
 - State is resident in SRAM even while the application is stopped. Keep it small.
-- Text uses Latin-1 fonts for now. `iso_8859_5` fonts from `embedded-graphics`
-  render Cyrillic and can be passed to `ui.text` directly.
+- Fonts contain Latin-1 and Cyrillic letters. Other characters, such as emoji, are
+  drawn as a box.

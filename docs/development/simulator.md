@@ -38,3 +38,10 @@ UPDATE_SNAPSHOTS=1 cargo test -p simulator --test snapshots
 
 The images in `docs/screenshots` are for the README and are not compared. Create
 them again with `--script "... shot:docs/screenshots/<name>.png"`.
+
+## Mesh
+
+The simulated radio hears an invented MeshCore network, `simulator/src/traffic.rs`. Its
+packets are signed and encrypted like real ones, one of them for the owner "Alex". In
+the window one arrives every 12 seconds. In a script, `packet` receives the next one
+and `packet:HEX` any other. `--radio none` simulates a device without a radio.

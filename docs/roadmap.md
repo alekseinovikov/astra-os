@@ -52,6 +52,11 @@ application registration.
 - v0.5 Storage and power
 - v0.6 Connectivity
 - v0.7 Hardware expansion: GNSS, LoRa, audio, IMU, infrared
+  - [x] MeshCore packets and the Mesh application, with an invented network
+  - [x] Receiver driver for the SX1262, receives on the device
+  - [x] Messages to the owner, with the keys and contacts of MeshCore
+  - [ ] Channels added in MeshCore
+  - [ ] Transmitting: rules for 868 MHz, antenna safety, confirmations, replies
 - v0.8 Background services
 - v0.9 Reliability
 - v1.0 Stable release

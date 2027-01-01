@@ -36,6 +36,7 @@ snapshot images before committing them.
 | New application | `apps/<name>`, copied from `apps/example`, registered in `apps/bundle` |
 | New widget, icon or colour | `crates/astra-ui` |
 | Something applications ask the system for | `crates/astra-sdk`, carried out in `crates/astra-core` |
+| Mesh packets and what was heard | `crates/astra-mesh` |
 | New kind of hardware value or driver contract | `crates/astra-hal` |
 | Simulated hardware | `simulator/src/machine.rs` |
 | ESP32-S3 platform, start-up and main loop | `firmware/`, a workspace of its own |
@@ -44,8 +45,8 @@ snapshot images before committing them.
 
 ## Architectural rules
 
-- Dependencies point one way: `apps -> sdk -> ui -> hal`, and
-  `core -> sdk, ui, hal`. Applications depend on `astra-sdk` only.
+- Dependencies point one way: `apps -> sdk -> ui, mesh -> hal`, and
+  `core -> sdk, ui, mesh, hal`. Applications depend on `astra-sdk` only.
 - Everything in `crates/` and `apps/` is `no_std` and does not allocate. Use
   `heapless` with a stated capacity.
 - The runtime has no clock, threads or I/O. Time comes in through `tick`.

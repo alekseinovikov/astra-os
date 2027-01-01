@@ -10,6 +10,8 @@
                 |      +--> apps/* ----+
                 v                      v
             astra-core ----------> astra-sdk --> astra-ui --> astra-hal
+                                            |                      ^
+                                            +-----> astra-mesh ----+
 ```
 
 Arrows are cargo dependencies. The platform also uses `astra-core`, `astra-ui`
@@ -24,12 +26,14 @@ Applications therefore cannot reach runtime internals.
 
 ## Platform contract
 
-A platform does four things in a loop:
+A platform does five things in a loop:
 
 1. `Runtime::post_key` for every raw key transition, without auto-repeat.
 2. `Runtime::set_status` with the latest battery, clock and memory values.
-3. `Runtime::tick(now)` with monotonic time.
-4. `Runtime::render(compositor, display)`.
+3. `Runtime::receive` for every packet from the radio, decoded by
+   `astra_mesh::Decoder`.
+4. `Runtime::tick(now)` with monotonic time.
+5. `Runtime::render(compositor, display)`.
 
 `Runtime::next_deadline` says how long it may sleep. `None` means until the next
 input. `simulator/src/machine.rs` is the reference implementation.
@@ -44,6 +48,9 @@ each other.
 `tick` always works in this order: queued keys, key repeat, timers by deadline,
 alarms, saving, notification expiry. At most one repeat is generated per tick,
 and missed timer periods are skipped, so a slow moment never causes a burst.
+
+A mesh packet is added to the log at once. If it is a message, the active
+application gets an event, and the system shows a notification if that is ignored.
 
 Only the active application receives events, except for alarms. The system keeps `Home` for itself.
 `Back` goes to the application first; if it is ignored, the application is

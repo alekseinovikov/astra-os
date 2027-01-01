@@ -43,6 +43,17 @@ pub struct MemoryInfo {
     pub total: u32,
 }
 
+/// What a radio receiver is listening to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Radio {
+    /// Centre frequency.
+    pub frequency_hz: u32,
+    /// LoRa bandwidth.
+    pub bandwidth_hz: u32,
+    /// LoRa spreading factor, 5 to 12.
+    pub spreading_factor: u8,
+}
+
 /// Mutable platform state. The latest snapshot replaces the previous one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SystemStatus {
@@ -52,4 +63,6 @@ pub struct SystemStatus {
     pub clock: Option<TimeOfDay>,
     /// Heap usage, if the platform can report it.
     pub memory: Option<MemoryInfo>,
+    /// The radio, if there is one and it is receiving.
+    pub radio: Option<Radio>,
 }

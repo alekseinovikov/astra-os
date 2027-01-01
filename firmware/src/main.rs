@@ -9,6 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use astra_firmware::{cardputer::CardputerRadio, radio::radio_thread};
 use astra_hal::{
     input::{KeyCode, KeyEvent, KeyPhase, Modifiers},
     system::PlatformInfo,
@@ -31,12 +32,18 @@ fn main() {
         version: env!("CARGO_PKG_VERSION"),
     };
     let mut keys = SerialKeys::new();
+    // Reads the files of MeshCore, if there are any. QEMU has no radio.
+    let reports = match radio_thread(None::<CardputerRadio>) {
+        Ok(reports) => reports,
+        Err(error) => return log::error!("radio thread: {error}"),
+    };
     astra_firmware::start(
         platform,
         || QemuPanel::new().map_err(|e| format!("display: {e}")),
         move || keys.next(),
         // QEMU has none.
         || None,
+        reports,
     );
 }
 

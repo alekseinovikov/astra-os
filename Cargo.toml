@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 # Portable crates (no_std).
 astra-hal = { path = "crates/astra-hal" }
+astra-mesh = { path = "crates/astra-mesh" }
 astra-ui = { path = "crates/astra-ui" }
 astra-sdk = { path = "crates/astra-sdk" }
 astra-core = { path = "crates/astra-core" }
@@ -19,6 +20,7 @@ app-example = { path = "apps/example" }
 app-launcher = { path = "apps/launcher" }
 app-clock = { path = "apps/clock" }
 app-calculator = { path = "apps/calculator" }
+app-mesh = { path = "apps/mesh" }
 app-notes = { path = "apps/notes" }
 app-settings = { path = "apps/settings" }
 app-system-info = { path = "apps/system-info" }
@@ -27,6 +29,11 @@ app-bundle = { path = "apps/bundle" }
 embedded-hal = "1.0"
 mipidsi = { version = "0.10", default-features = false }
 embedded-graphics = { version = "0.8.2", default-features = false }
+# Cryptography of MeshCore.
+aes = { version = "0.9", default-features = false }
+ed25519-dalek = { version = "3.0", default-features = false }
+hmac = { version = "0.13", default-features = false }
+sha2 = { version = "0.11", default-features = false }
 heapless = { version = "0.9.4", default-features = false }
 
 # Host only: must never appear in a portable crate.

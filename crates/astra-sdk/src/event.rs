@@ -27,4 +27,8 @@ pub enum Event {
     /// The alarm set through [`AppContext::set_alarm`](crate::AppContext::set_alarm)
     /// went off, possibly while the application was suspended.
     Alarm,
+    /// A mesh message arrived and is the first one in
+    /// [`SystemView::mesh`](crate::SystemView::mesh). The system shows a
+    /// notification if the application ignores this.
+    MeshMessage,
 }

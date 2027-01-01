@@ -16,7 +16,7 @@ use crate::{AppId, Settings, TimerError, TimerId};
 /// Timers available to the active application.
 pub const MAX_TIMERS: usize = 4;
 /// Maximum notification length in bytes.
-pub const NOTIFICATION_CAPACITY: usize = 40;
+pub const NOTIFICATION_CAPACITY: usize = 80;
 
 /// A pending application transition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,6 +187,9 @@ mod tests {
     fn long_notifications_are_cut_at_a_character_boundary() {
         let mut requests = Requests::default();
         requests.set_notification("я".repeat(50));
-        assert_eq!(requests.notification.unwrap().chars().count(), 20);
+        assert_eq!(
+            requests.notification.unwrap().chars().count(),
+            NOTIFICATION_CAPACITY / 2
+        );
     }
 }

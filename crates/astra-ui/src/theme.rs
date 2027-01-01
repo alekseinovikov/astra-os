@@ -1,7 +1,7 @@
 //! Colours and fonts.
 
 use embedded_graphics::{
-    mono_font::{MonoFont, iso_8859_1},
+    mono_font::{MonoFont, iso_8859_1, iso_8859_5},
     pixelcolor::Rgb565,
 };
 
@@ -26,17 +26,25 @@ pub struct Colors {
     pub error: Rgb565,
 }
 
+/// A fixed-width bitmap font for Western European and Cyrillic text.
+#[derive(Clone, Copy, Debug)]
+pub struct Font {
+    pub(crate) latin: &'static MonoFont<'static>,
+    /// Has the same size.
+    pub(crate) cyrillic: &'static MonoFont<'static>,
+}
+
 /// Fonts by role. All of them are fixed-width bitmaps.
 #[derive(Clone, Copy, Debug)]
 pub struct Fonts {
     /// Dense secondary text, 5x8.
-    pub small: &'static MonoFont<'static>,
+    pub small: &'static Font,
     /// Default text, 6x10.
-    pub body: &'static MonoFont<'static>,
+    pub body: &'static Font,
     /// Headings and list titles, 7x13 bold.
-    pub title: &'static MonoFont<'static>,
+    pub title: &'static Font,
     /// Prominent values, 10x20.
-    pub large: &'static MonoFont<'static>,
+    pub large: &'static Font,
 }
 
 /// A complete visual theme.
@@ -61,10 +69,22 @@ pub const fn rgb(hex: u32) -> Rgb565 {
 }
 
 const FONTS: Fonts = Fonts {
-    small: &iso_8859_1::FONT_5X8,
-    body: &iso_8859_1::FONT_6X10,
-    title: &iso_8859_1::FONT_7X13_BOLD,
-    large: &iso_8859_1::FONT_10X20,
+    small: &Font {
+        latin: &iso_8859_1::FONT_5X8,
+        cyrillic: &iso_8859_5::FONT_5X8,
+    },
+    body: &Font {
+        latin: &iso_8859_1::FONT_6X10,
+        cyrillic: &iso_8859_5::FONT_6X10,
+    },
+    title: &Font {
+        latin: &iso_8859_1::FONT_7X13_BOLD,
+        cyrillic: &iso_8859_5::FONT_7X13_BOLD,
+    },
+    large: &Font {
+        latin: &iso_8859_1::FONT_10X20,
+        cyrillic: &iso_8859_5::FONT_10X20,
+    },
 };
 
 /// The default dark theme.

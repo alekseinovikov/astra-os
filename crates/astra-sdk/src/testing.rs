@@ -8,6 +8,8 @@ use astra_hal::{
     time::Timestamp,
 };
 
+use astra_mesh::MeshLog;
+
 use crate::{
     Action, AppContext, Application, Event, EventResult, InputEvent, Settings, SystemView,
     host::{Requests, Timers},
@@ -20,6 +22,8 @@ pub struct TestHost {
     pub now: Timestamp,
     /// Battery, clock and memory; everything is unknown by default.
     pub status: SystemStatus,
+    /// What was heard on the radio.
+    pub mesh: MeshLog,
     /// Platform description.
     pub platform: PlatformInfo,
     /// Whether saved state survives a restart.
@@ -40,6 +44,7 @@ impl Default for TestHost {
         Self {
             now: Timestamp::BOOT,
             status: SystemStatus::default(),
+            mesh: MeshLog::default(),
             platform: PlatformInfo {
                 name: "Test",
                 cpu: "test",
@@ -61,6 +66,7 @@ impl TestHost {
         SystemView {
             now: self.now,
             status: &self.status,
+            mesh: &self.mesh,
             platform: &self.platform,
             persistent: self.persistent,
             settings: self.settings,
@@ -73,6 +79,7 @@ impl TestHost {
         let view = SystemView {
             now: self.now,
             status: &self.status,
+            mesh: &self.mesh,
             platform: &self.platform,
             persistent: self.persistent,
             settings: self.settings,

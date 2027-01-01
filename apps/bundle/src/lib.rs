@@ -7,6 +7,7 @@
 use app_calculator::Calculator;
 use app_clock::Clock;
 use app_launcher::Launcher;
+use app_mesh::Mesh;
 use app_notes::Notes;
 use app_settings::SettingsApp;
 use app_system_info::SystemInfo;
@@ -20,6 +21,7 @@ pub struct Bundle {
     calculator: Calculator,
     notes: Notes,
     clock: Clock,
+    mesh: Mesh,
     system_info: SystemInfo,
     settings: SettingsApp,
     #[cfg(feature = "example")]
@@ -28,7 +30,7 @@ pub struct Bundle {
 
 impl AppRegistry for Bundle {
     fn len(&self) -> usize {
-        6 + usize::from(cfg!(feature = "example"))
+        7 + usize::from(cfg!(feature = "example"))
     }
 
     fn get(&self, index: usize) -> Option<&dyn Application> {
@@ -37,10 +39,11 @@ impl AppRegistry for Bundle {
             1 => &self.calculator,
             2 => &self.notes,
             3 => &self.clock,
-            4 => &self.system_info,
-            5 => &self.settings,
+            4 => &self.mesh,
+            5 => &self.system_info,
+            6 => &self.settings,
             #[cfg(feature = "example")]
-            6 => &self.example,
+            7 => &self.example,
             _ => return None,
         })
     }
@@ -51,10 +54,11 @@ impl AppRegistry for Bundle {
             1 => &mut self.calculator,
             2 => &mut self.notes,
             3 => &mut self.clock,
-            4 => &mut self.system_info,
-            5 => &mut self.settings,
+            4 => &mut self.mesh,
+            5 => &mut self.system_info,
+            6 => &mut self.settings,
             #[cfg(feature = "example")]
-            6 => &mut self.example,
+            7 => &mut self.example,
             _ => return None,
         })
     }

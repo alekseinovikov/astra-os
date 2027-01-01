@@ -6,7 +6,8 @@
 
 mod battery;
 
-use astra_firmware::cardputer;
+use astra_cardputer::connect_antenna;
+use astra_firmware::{cardputer, radio::radio_thread};
 use astra_hal::system::PlatformInfo;
 
 fn main() {
@@ -24,9 +25,26 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         simulated: false,
         version: env!("CARGO_PKG_VERSION"),
     };
-    let (screen, keyboard, battery) = cardputer::ports()?;
+    let ports = cardputer::ports()?;
+    let mut bus = ports.keyboard.open();
+    // The Cap must not be attached or removed while the device is on, so looking
+    // for it once is enough.
+    let radio = match bus.as_mut().map(connect_antenna) {
+        Ok(Ok(())) => Some(ports.radio.open()?),
+        _ => {
+            log::warn!("no Cap LoRa-1262");
+            None
+        }
+    };
+    let reports = radio_thread(radio)?;
     // Without a keyboard the system still starts and shows that it works.
-    let keys = cardputer::keyboard_thread(keyboard)?;
-    astra_firmware::start(platform, || screen.open(), keys, battery::open(battery));
+    let keys = cardputer::keyboard_thread(bus)?;
+    astra_firmware::start(
+        platform,
+        || ports.screen.open(),
+        keys,
+        battery::open(ports.battery),
+        reports,
+    );
     Ok(())
 }

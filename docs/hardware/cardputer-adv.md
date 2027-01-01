@@ -130,6 +130,13 @@ There are no dedicated arrow, Escape, Home or Menu keys. The driver in
   permanently [C].
 - Attach and remove the Cap only with the power off [D].
 - The antenna switch must be enabled first: set P0 of the I/O expander high [C].
+- The owner's MeshCore was set to 869.618 MHz, 62.5 kHz, SF8, coding rate 4/8, the
+  same as the default in MeshCore's `platformio.ini`.
+- The antenna switch is output P0 of the I/O expander, address 0x43. Registers: 0x03
+  direction, 0x05 output, 0x07 floating. The oscillator needs 1.8 V from DIO3, and DIO2
+  controls the switch between receiving and sending. Source: Meshtastic,
+  `variants/esp32s3/m5stack_cardputer_adv`. The start-up order follows RadioLib
+  (`SX126x.cpp`) and MeshCore (`CustomSX1262.h`).
 - GNSS (ATGM336H) sends NMEA 0183 at 115200 baud, 8N1 [C].
 - Before any transmission code: check the current Estonian and EU rules for the
   868 MHz band (power, duty cycle, channels) and make the region an explicit

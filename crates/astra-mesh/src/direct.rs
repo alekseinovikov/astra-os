@@ -1,0 +1,200 @@
+use core::fmt;
+
+use ed25519_dalek::VerifyingKey;
+use heapless::{String, Vec};
+
+use crate::payload::{Addressee, KEY, Message, Unreadable, clean, open, read_text};
+
+/// Contacts whose messages can be read.
+pub const MAX_CONTACTS: usize = 128;
+
+/// The base point of Ed25519, encoded like a public key.
+const BASE_POINT: [u8; KEY] = {
+    let mut point = [0x66; KEY];
+    point[0] = 0x58;
+    point
+};
+
+/// Keys of the owner's node. With them, messages to the owner can be read.
+///
+/// The private key never leaves this type, and `Debug` does not show it.
+#[derive(Clone)]
+pub struct Identity {
+    public: [u8; KEY],
+    /// First half of the private key. The other half is only for signing, which
+    /// nothing here does.
+    private: [u8; KEY],
+}
+
+impl fmt::Debug for Identity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Identity").finish_non_exhaustive()
+    }
+}
+
+impl Identity {
+    /// Size of the file in which MeshCore keeps the keys of a node, `_main.id`.
+    pub const FILE: usize = 96;
+
+    /// Reads the file of MeshCore: the public key and then the private key. `None`
+    /// if the two do not belong together.
+    pub fn from_meshcore(file: &[u8]) -> Option<Self> {
+        let (public, rest) = file.split_first_chunk::<KEY>()?;
+        let (private, _) = rest.split_first_chunk::<KEY>()?;
+        rest.get(..2 * KEY)?;
+        let identity = Self {
+            public: *public,
+            private: *private,
+        };
+        let own = VerifyingKey::from_bytes(public).ok()?.to_montgomery();
+        (identity.shared_key(&BASE_POINT)? == own.to_bytes()).then_some(identity)
+    }
+
+    /// The key that only this node and the other one can calculate.
+    fn shared_key(&self, other: &[u8; KEY]) -> Option<[u8; KEY]> {
+        let point = VerifyingKey::from_bytes(other).ok()?.to_montgomery();
+        let shared = point.mul_clamped(self.private).to_bytes();
+        // Some invalid public keys lead to zero, which everybody knows.
+        (shared != [0; KEY]).then_some(shared)
+    }
+}
+
+/// Somebody whose messages can be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Contact {
+    /// Public key.
+    pub key: [u8; KEY],
+    /// Name, possibly empty.
+    pub name: String<32>,
+}
+
+impl Contact {
+    /// Size of an entry in the file `contacts3` of MeshCore.
+    pub const FILE_ENTRY: usize = 152;
+
+    /// Reads an entry of the file. `None` for an empty one.
+    pub fn from_meshcore(entry: &[u8; Self::FILE_ENTRY]) -> Option<Self> {
+        let (key, rest) = entry.split_first_chunk::<KEY>()?;
+        let (name, _) = rest.split_first_chunk::<32>()?;
+        let name = name.split(|b| *b == 0).next().unwrap_or_default();
+        (*key != [0; KEY]).then(|| Self {
+            key: *key,
+            name: clean(name),
+        })
+    }
+}
+
+/// Finds the name of the owner in `prefs.json` of MeshCore, which looks like
+/// `{name:"Alex",lat:0,...`.
+pub fn owner_name(prefs: &[u8]) -> Option<String<32>> {
+    const FIELD: &[u8] = b"name:\"";
+    // JSON proper would have the field name in quotes.
+    let start = prefs
+        .windows(FIELD.len())
+        .position(|w| w == FIELD)
+        .map(|at| at + FIELD.len())?;
+    let name = prefs[start..].split(|b| *b == b'"').next()?;
+    let name = clean(name);
+    (!name.is_empty()).then_some(name)
+}
+
+/// The owner of the device and whom the owner knows.
+#[derive(Clone, Debug)]
+pub(crate) struct Owner {
+    pub identity: Identity,
+    pub contacts: Vec<Contact, MAX_CONTACTS>,
+}
+
+impl Owner {
+    /// Reads the payload of a direct text, and returns the key of its sender too.
+    pub fn read(&self, payload: &[u8]) -> Result<([u8; KEY], Message), Unreadable> {
+        let (&[to, from], sealed) = payload
+            .split_first_chunk::<2>()
+            .ok_or(Unreadable::Damaged)?;
+        // One byte of a key fits many nodes. The code tells whether it is right.
+        if to != self.identity.public[0] {
+            return Err(Unreadable::NotForUs);
+        }
+        for contact in self.contacts.iter().filter(|c| c.key[0] == from) {
+            let Some(key) = self.identity.shared_key(&contact.key) else {
+                continue;
+            };
+            let plain = match open(&key, sealed) {
+                Ok(plain) => plain,
+                Err(Unreadable::NotForUs) => continue,
+                Err(Unreadable::Damaged) => return Err(Unreadable::Damaged),
+            };
+            let (time, text) = read_text(&plain)?;
+            let message = Message {
+                to: Addressee::Owner,
+                time,
+                sender: contact.name.clone(),
+                text: clean(text),
+            };
+            return Ok((contact.key, message));
+        }
+        Err(Unreadable::NotForUs)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The example of a private key in MeshCore, `LocalIdentity::validatePrivateKey`.
+    /// It is public and belongs to nobody.
+    const PRIVATE: &str = "7065e18fd9fabb70c1ed90dca19907de698c88b709ea146eafd93d9b830c7b60\
+        c4681193c79bbc39945ba8064104bb618f8fd7a84a0af6f57033d6e8ddcd6471";
+    const PUBLIC: &str = "1ec77175b0918ed206f9ae04ec136d6d5d4315bb26305427f645b492e9350c10";
+
+    fn bytes(hex: &str) -> std::vec::Vec<u8> {
+        (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn reads_the_keys_of_meshcore() {
+        let file = [bytes(PUBLIC), bytes(PRIVATE)].concat();
+        assert_eq!(file.len(), Identity::FILE);
+        let identity = Identity::from_meshcore(&file).unwrap();
+        assert_eq!(identity.public[..2], [0x1E, 0xC7]);
+        assert_eq!(format!("{identity:?}"), "Identity { .. }");
+    }
+
+    #[test]
+    fn keys_that_do_not_belong_together_are_refused() {
+        let file = [bytes(PUBLIC), bytes(PRIVATE)].concat();
+        for index in [0, 31, 33, 60] {
+            let mut file = file.clone();
+            file[index] ^= 0x10;
+            assert!(Identity::from_meshcore(&file).is_none(), "byte {index}");
+        }
+        assert!(Identity::from_meshcore(&file[..95]).is_none());
+        assert!(Identity::from_meshcore(&[0xFF; 96]).is_none());
+        assert!(Identity::from_meshcore(&[0; 96]).is_none());
+    }
+
+    #[test]
+    fn reads_the_contacts_of_meshcore() {
+        let mut entry = [0; Contact::FILE_ENTRY];
+        assert_eq!(Contact::from_meshcore(&entry), None);
+        entry[..32].fill(7);
+        entry[32..38].copy_from_slice("Мир".as_bytes());
+        let contact = Contact::from_meshcore(&entry).unwrap();
+        assert_eq!((contact.key, contact.name.as_str()), ([7; 32], "Мир"));
+        entry[32..64].fill(b'x');
+        let contact = Contact::from_meshcore(&entry).unwrap();
+        assert_eq!(contact.name.len(), 32, "no zero at the end");
+    }
+
+    #[test]
+    fn finds_the_name_of_the_owner() {
+        let name = |prefs: &str| owner_name(prefs.as_bytes());
+        assert_eq!(name("{name:\"Алекс 1\",lat:0.0}").unwrap(), "Алекс 1");
+        for prefs in ["", "{}", "{name:\"\",lat:0}", "{lat:0}"] {
+            assert_eq!(name(prefs), None, "{prefs}");
+        }
+    }
+}

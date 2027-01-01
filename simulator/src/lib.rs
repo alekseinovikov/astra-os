@@ -8,6 +8,7 @@ pub mod machine;
 pub mod screenshot;
 pub mod script;
 pub mod storage;
+pub mod traffic;
 
 pub use machine::{Config, Machine};
 pub use storage::HostStorage;

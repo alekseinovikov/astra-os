@@ -90,7 +90,11 @@ fn system_info() {
         cpu: "test-cpu",
         ..Config::default()
     };
-    check("system-info", config, "down down down enter wait:3725000");
+    check(
+        "system-info",
+        config,
+        "down down down down enter wait:3725000",
+    );
 }
 
 /// The Cardputer cannot tell whether its battery is charging.
@@ -108,25 +112,25 @@ fn system_info_with_unknown_charging() {
     check(
         "system-info-charging-unknown",
         config,
-        "down down down enter",
+        "down down down down enter",
     );
 }
 
 #[test]
 fn settings() {
-    let steps = "down down down down enter down left left";
+    let steps = "down down down down down enter down left left";
     check("settings", Config::default(), steps);
 }
 
 #[test]
 fn settings_paper_theme() {
-    let steps = "down down down down enter right down down enter down right";
+    let steps = "down down down down down enter right down down enter down right";
     check("settings-paper", Config::default(), steps);
 }
 
 #[test]
 fn launcher_amber_theme() {
-    let steps = "down down down down enter right right esc";
+    let steps = "down down down down down enter right right esc";
     check("launcher-amber", Config::default(), steps);
 }
 
@@ -234,4 +238,66 @@ fn timer_ringing() {
 fn timer_ends_in_the_background() {
     let steps = format!("{CLOCK} right right enter home wait:300000");
     check("clock-timer-background", Config::default(), &steps);
+}
+
+const MESH: &str = "down down down enter";
+const ALL_PACKETS: &str = "packet packet packet packet packet packet packet packet packet packet \
+                           packet packet";
+
+#[test]
+fn mesh_messages() {
+    let steps = format!("{MESH} packet packet wait:180000 {ALL_PACKETS} down");
+    check("mesh-messages", Config::default(), &steps);
+}
+
+#[test]
+fn mesh_message() {
+    let steps = format!("{MESH} {ALL_PACKETS} down down enter wait:180000");
+    check("mesh-message", Config::default(), &steps);
+}
+
+#[test]
+fn mesh_nodes() {
+    let steps = format!("{MESH} right {ALL_PACKETS} wait:3000 down down");
+    check("mesh-nodes", Config::default(), &steps);
+}
+
+#[test]
+fn mesh_node() {
+    let steps = format!("{MESH} right packet enter wait:120000");
+    check("mesh-node", Config::default(), &steps);
+}
+
+#[test]
+fn mesh_radio() {
+    let steps = format!("{MESH} {ALL_PACKETS} right right");
+    check("mesh-radio", Config::default(), &steps);
+}
+
+#[test]
+fn mesh_without_a_radio() {
+    let config = Config {
+        radio: None,
+        ..Config::default()
+    };
+    // The packet is lost.
+    check("mesh-no-radio", config, &format!("{MESH} packet packet"));
+}
+
+#[test]
+fn mesh_notification() {
+    let steps = "packet packet packet packet packet";
+    check("mesh-notification", Config::default(), steps);
+}
+
+#[test]
+fn mesh_message_in_cyrillic_with_an_emoji() {
+    let steps = format!("{MESH} packet packet packet packet packet enter");
+    check("mesh-cyrillic", Config::default(), &steps);
+}
+
+#[test]
+fn mesh_message_to_the_owner() {
+    let steps = format!("{MESH} {ALL_PACKETS} down enter");
+    check("mesh-to-owner", Config::default(), &steps);
 }

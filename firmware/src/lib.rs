@@ -5,6 +5,8 @@
 //! - `screen-test` and `keyboard-test` check the drivers one at a time.
 
 pub mod cardputer;
+mod meshcore;
+pub mod radio;
 mod storage;
 mod system;
 

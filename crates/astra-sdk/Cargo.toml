@@ -12,5 +12,6 @@ workspace = true
 
 [dependencies]
 astra-hal.workspace = true
+astra-mesh.workspace = true
 astra-ui.workspace = true
 heapless.workspace = true

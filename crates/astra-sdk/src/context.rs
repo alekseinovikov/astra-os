@@ -5,6 +5,8 @@ use astra_hal::{
     time::Timestamp,
 };
 
+use astra_mesh::MeshLog;
+
 use crate::{
     AppEntry, AppId, Settings, TimerId,
     host::{Navigation, Requests, Timers},
@@ -17,6 +19,8 @@ pub struct SystemView<'a> {
     pub now: Timestamp,
     /// Battery, clock and memory.
     pub status: &'a SystemStatus,
+    /// What was heard on the radio.
+    pub mesh: &'a MeshLog,
     /// Platform description.
     pub platform: &'a PlatformInfo,
     /// Whether saved state survives a restart.

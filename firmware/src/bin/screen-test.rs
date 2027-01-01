@@ -29,7 +29,7 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
-    let (screen, ..) = cardputer::ports().map_err(|e| e.to_string())?;
+    let screen = cardputer::ports().map_err(|e| e.to_string())?.screen;
     show(&mut screen.open()?).map_err(|e| format!("screen: {e:?}"))
 }
 

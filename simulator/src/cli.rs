@@ -18,12 +18,15 @@ Options:
                                            press a key
                        type:TEXT           type text
                        wait:MS             advance virtual time
+                       packet              receive a packet of an invented mesh
+                       packet:HEX          receive this packet
                        shot:PATH           save a PNG screenshot
   --scale N          Integer pixel scale, 1 to 8 (default 4)
   --battery N        Simulated charge in percent (default 87), or `none`
   --charging         Simulate a connected charger
   --clock HH:MM      Simulated time at boot, or `none`
                      (default: host time in a window, 14:32 in a script)
+  --radio none       Simulate a device without a radio
   --storage WHERE    Where saved state is kept: a directory, `memory` or
                      `none` (default: ./simulator-data in a window,
                      memory in a script)
@@ -78,6 +81,12 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
                 })
                 .ok_or("--battery must be 0 to 100 or `none`")?;
             }
+            "--radio" => {
+                if value()? != "none" {
+                    return Err("--radio must be `none`".into());
+                }
+                config.radio = None;
+            }
             "--clock" => {
                 clock_given = true;
                 config.clock = optional(&value()?, |v| {
@@ -99,6 +108,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
             None => return Err("--charging needs a battery".into()),
         }
     }
+    config.traffic = script.is_none();
     if script.is_none() && !clock_given {
         let now = chrono::Local::now();
         config.clock = Some(TimeOfDay {
@@ -179,6 +189,7 @@ mod tests {
             "--clock 12",
             "--script typo",
             "--battery none --charging",
+            "--radio 868",
             "--nope",
         ] {
             assert!(options(args).is_err(), "{args}");

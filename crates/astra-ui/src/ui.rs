@@ -1,14 +1,18 @@
 use core::convert::Infallible;
 
 use embedded_graphics::{
-    mono_font::{MonoFont, MonoTextStyle},
+    mono_font::MonoTextStyle,
     pixelcolor::Rgb565,
     prelude::*,
-    primitives::Rectangle,
+    primitives::{PrimitiveStyle, Rectangle},
     text::{Baseline, Text},
 };
 
-use crate::{framebuffer::FrameBuffer, icon::Icon, theme::Theme};
+use crate::{
+    framebuffer::FrameBuffer,
+    icon::Icon,
+    theme::{Font, Theme},
+};
 
 /// A clipped drawing surface.
 ///
@@ -52,26 +56,51 @@ impl<'a> Ui<'a> {
         let Ok(()) = self.fill_solid(&area, color);
     }
 
-    /// Draws one line of text with its top-left corner at `position`.
-    pub fn text(&mut self, position: Point, text: &str, font: &MonoFont<'_>, color: Rgb565) {
-        let style = MonoTextStyle::new(font, color);
-        let Ok(_) = Text::with_baseline(text, position, style, Baseline::Top).draw(self);
+    /// Draws one line of text with its top-left corner at `position`. Characters
+    /// that the font does not have, such as emoji, become an empty box.
+    pub fn text(&mut self, position: Point, text: &str, font: &Font, color: Rgb565) {
+        let mut at = position;
+        let mut rest = text;
+        while let Some(first) = rest.chars().next() {
+            let script = Script::of(first);
+            let end = rest.find(|c| Script::of(c) != script).unwrap_or(rest.len());
+            let (run, following) = rest.split_at(end);
+            let font = match script {
+                Script::Latin => font.latin,
+                Script::Cyrillic => font.cyrillic,
+                Script::Unknown => {
+                    self.boxes(at, run.chars().count(), font, color);
+                    at.x += text_width(font, run) as i32;
+                    rest = following;
+                    continue;
+                }
+            };
+            let style = MonoTextStyle::new(font, color);
+            let Ok(next) = Text::with_baseline(run, at, style, Baseline::Top).draw(self);
+            at.x = next.x;
+            rest = following;
+        }
+    }
+
+    fn boxes(&mut self, position: Point, count: usize, font: &Font, color: Rgb565) {
+        let size = font.latin.character_size;
+        let outline = Size::new(size.width - 1, size.height - 3);
+        for i in 0..count {
+            let corner = position + Point::new(i as i32 * advance(font) as i32, 1);
+            let Ok(()) = Rectangle::new(corner, outline)
+                .into_styled(PrimitiveStyle::with_stroke(color, 1))
+                .draw(self);
+        }
     }
 
     /// Draws one line of text whose top-right corner is at `position`.
-    pub fn text_right(&mut self, position: Point, text: &str, font: &MonoFont<'_>, color: Rgb565) {
+    pub fn text_right(&mut self, position: Point, text: &str, font: &Font, color: Rgb565) {
         let left = position.x - text_width(font, text) as i32;
         self.text(Point::new(left, position.y), text, font, color);
     }
 
     /// Draws one line of text centred horizontally on `position`.
-    pub fn text_centered(
-        &mut self,
-        position: Point,
-        text: &str,
-        font: &MonoFont<'_>,
-        color: Rgb565,
-    ) {
+    pub fn text_centered(&mut self, position: Point, text: &str, font: &Font, color: Rgb565) {
         let left = position.x - text_width(font, text) as i32 / 2;
         self.text(Point::new(left, position.y), text, font, color);
     }
@@ -82,7 +111,7 @@ impl<'a> Ui<'a> {
         position: Point,
         text: &str,
         max_width: u32,
-        font: &MonoFont<'_>,
+        font: &Font,
         color: Rgb565,
     ) {
         if text_width(font, text) <= max_width {
@@ -111,12 +140,32 @@ impl<'a> Ui<'a> {
     }
 }
 
-fn advance(font: &MonoFont<'_>) -> u32 {
-    font.character_size.width + font.character_spacing
+/// Which half of a [`Font`] has a character.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Script {
+    Latin,
+    Cyrillic,
+    Unknown,
+}
+
+impl Script {
+    fn of(c: char) -> Self {
+        match c {
+            ' '..='~' | '\u{A0}'..='\u{FF}' => Self::Latin,
+            // The letters of ISO 8859-5. It lacks these three and the Ukrainian ґ.
+            '\u{40D}' | '\u{450}' | '\u{45D}' => Self::Unknown,
+            'Ё'..='џ' | '№' => Self::Cyrillic,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+fn advance(font: &Font) -> u32 {
+    font.latin.character_size.width + font.latin.character_spacing
 }
 
 /// Width of one line of text in pixels.
-pub fn text_width(font: &MonoFont<'_>, text: &str) -> u32 {
+pub fn text_width(font: &Font, text: &str) -> u32 {
     text.chars().count() as u32 * advance(font)
 }
 
@@ -148,7 +197,6 @@ impl DrawTarget for Ui<'_> {
 mod tests {
     use super::*;
     use crate::theme::ASTRA_DARK;
-    use embedded_graphics::mono_font::iso_8859_5;
 
     fn lit(fb: &FrameBuffer) -> Vec<(usize, usize)> {
         (0..135)
@@ -190,15 +238,39 @@ mod tests {
         assert!((48..60).contains(&right), "right edge at {right}");
     }
 
+    fn draw(text: &str) -> Vec<(usize, usize)> {
+        let mut fb = FrameBuffer::new();
+        let mut ui = Ui::new(&mut fb, &ASTRA_DARK);
+        ui.text(Point::zero(), text, ASTRA_DARK.fonts.body, Rgb565::WHITE);
+        lit(&fb)
+    }
+
     #[test]
-    fn cyrillic_fonts_render_distinct_glyphs() {
-        let draw = |text| {
-            let mut fb = FrameBuffer::new();
-            let mut ui = Ui::new(&mut fb, &ASTRA_DARK);
-            ui.text(Point::zero(), text, &iso_8859_5::FONT_6X10, Rgb565::WHITE);
-            lit(&fb)
-        };
-        assert!(!draw("Ж").is_empty());
+    fn scripts_can_be_mixed_in_one_line() {
         assert_ne!(draw("Ж"), draw("Я"));
+        // Every character keeps its place, whatever its neighbours are.
+        let mut separate = [
+            draw("Õ     "),
+            draw(" ж    "),
+            draw("  7   "),
+            draw("   🌲  "),
+        ]
+        .concat();
+        separate.sort_unstable_by_key(|(x, y)| (*y, *x));
+        assert_eq!(draw("Õж7🌲"), separate);
+    }
+
+    #[test]
+    fn every_letter_has_its_own_glyph() {
+        let box_shape = draw("🌲");
+        for c in ('А'..='я').chain("ЁёЄєІіЇїЎў№äöõüÄÖÕÜ".chars()) {
+            let glyph = draw(c.encode_utf8(&mut [0; 4]));
+            assert!(
+                !glyph.is_empty() && glyph != draw("?") && glyph != box_shape,
+                "{c}"
+            );
+        }
+        assert!(!box_shape.is_empty());
+        assert_eq!(draw("ґ"), box_shape);
     }
 }

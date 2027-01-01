@@ -5,3 +5,5 @@ factory,  app,  factory, 0x10000,  0x300000
 # Saved state of Astra OS. Behind the application, so that a new version of
 # the firmware does not overwrite it.
 storage,  data, nvs,     0x310000, 0x20000
+# The files that MeshCore left on the device. They are only read.
+meshcore, data, spiffs,  0x670000, 0x180000, readonly
